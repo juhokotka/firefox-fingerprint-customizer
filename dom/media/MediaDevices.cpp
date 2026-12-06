@@ -368,21 +368,84 @@ RefPtr<MediaDeviceSetRefCnt> MediaDevices::FilterExposedDevices(
       RefPtr fakeEngine = new MediaEngineFake();
       using IsScary = MediaDevice::IsScary;
       using OsPromptable = MediaDevice::OsPromptable;
+
+      // Apply the same policy and permission gates as the real-device path
+      // above:
+      // - Permissions Policy can remove a whole kind.
+      // - Without microphone/camera permission only the first device of the
+      //   kind is listed; ResolveEnumerateDevicesPromise() then blanks its
+      //   id/label/group via CanExposeInfo().
+      // - Speakers are listed only once microphone access (or an explicit
+      //   output selection) has been granted, matching the non-profile path.
+      // Recompute the Permissions Policy decisions: dropMics/dropCams above
+      // are also mutated while de-duplicating the real-device list, so they
+      // no longer represent the policy by the time we get here.
+      bool allowMic =
+          PermissionsPolicyUtils::IsFeatureAllowed(doc, u"microphone"_ns);
+      bool allowCam =
+          PermissionsPolicyUtils::IsFeatureAllowed(doc, u"camera"_ns);
+      bool allowSpeaker =
+          StaticPrefs::media_setsinkid_enabled() &&
+          PermissionsPolicyUtils::IsFeatureAllowed(doc,
+                                                   u"speaker-selection"_ns) &&
+          (mCanExposeMicrophoneInfo ||
+           mExplicitlyGrantedAudioOutputRawIds.Count() > 0);
+      bool micAdded = false;
+      bool camAdded = false;
+      uint32_t micIndex = 0;
+      uint32_t speakerIndex = 0;
+      uint32_t camIndex = 0;
+      nsTHashSet<uint32_t> exposedMicGroups;
+
       for (const auto& entry : profileDevice.mediaDevices()) {
         const nsCString& kind = entry.kind();
         const nsCString& label = entry.label();
         nsString wideLabel = NS_ConvertUTF8toUTF16(label);
         if (kind.EqualsLiteral("audioinput")) {
+          if (!allowMic || (!mCanExposeMicrophoneInfo && !legacy && micAdded)) {
+            continue;
+          }
+          micAdded = true;
+          exposedMicGroups.Insert(micIndex);
+          // Pair the Nth input with the Nth output in one virtual group (like
+          // a built-in audio device), while keeping additional pairs
+          // distinct. The marker is an internal raw group; it is hashed
+          // together with the window id and origin key in
+          // MediaManager::AnonymizeDevices().
+          nsString group;
+          group.AppendLiteral("profile:audio:");
+          group.AppendInt(micIndex++);
           exposed->AppendElement(new MediaDevice(
-              fakeEngine, MediaSourceEnum::Microphone, wideLabel,
-              u""_ns, u""_ns, IsScary::No, OsPromptable::No));
+              fakeEngine, MediaSourceEnum::Microphone, wideLabel, u""_ns, group,
+              IsScary::No, OsPromptable::No));
         } else if (kind.EqualsLiteral("videoinput")) {
+          if (!allowCam || (!mCanExposeCameraInfo && !legacy && camAdded)) {
+            continue;
+          }
+          camAdded = true;
+          nsString group;
+          group.AppendLiteral("profile:video:");
+          group.AppendInt(camIndex++);
           exposed->AppendElement(new MediaDevice(
-              fakeEngine, MediaSourceEnum::Camera, wideLabel,
-              u""_ns, u""_ns, IsScary::No, OsPromptable::No));
+              fakeEngine, MediaSourceEnum::Camera, wideLabel, u""_ns, group,
+              IsScary::No, OsPromptable::No));
         } else if (kind.EqualsLiteral("audiooutput")) {
+          if (!allowSpeaker) {
+            continue;
+          }
+          uint32_t groupIndex = speakerIndex++;
+          // Mirror the real-device rule: an output is exposed when its group
+          // matches an exposed microphone (built-in audio), unless the user
+          // explicitly granted output selection.
+          if (mExplicitlyGrantedAudioOutputRawIds.Count() == 0 &&
+              !exposedMicGroups.Contains(groupIndex)) {
+            continue;
+          }
+          nsString group;
+          group.AppendLiteral("profile:audio:");
+          group.AppendInt(groupIndex);
           RefPtr info = new AudioDeviceInfo(
-              nullptr, wideLabel, u""_ns, u""_ns, CUBEB_DEVICE_TYPE_OUTPUT,
+              nullptr, wideLabel, group, u""_ns, CUBEB_DEVICE_TYPE_OUTPUT,
               CUBEB_DEVICE_STATE_ENABLED, CUBEB_DEVICE_PREF_ALL,
               CUBEB_DEVICE_FMT_ALL, CUBEB_DEVICE_FMT_S16NE, 2, 44100, 44100,
               44100, 128, 128);

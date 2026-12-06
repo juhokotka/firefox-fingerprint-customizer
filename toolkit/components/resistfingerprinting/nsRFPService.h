@@ -397,6 +397,13 @@ class nsRFPService final : public nsIObserver, public nsIRFPService {
   // as the difference will not matter to you.
   static bool IsRFPPrefEnabled(bool aIsPrivateMode);
 
+  // True when the container/Profile mode is active. This is a separate
+  // protection type from RFP: it enables only the RFPTargets whose
+  // interception points consume Profile data, so RFP-only behaviour
+  // (timer clamping, canvas extraction prompts, timezone/locale spoofing,
+  // CSS media-query spoofing, ...) does not leak into profiled tabs.
+  static bool IsProfileModeEnabled();
+
   static bool IsRFPEnabledFor(
       bool aIsPrivateMode, RFPTarget aTarget,
       const Maybe<RFPTargetSet>& aOverriddenFingerprintingSettings);
@@ -718,6 +725,7 @@ class nsRFPService final : public nsIObserver, public nsIRFPService {
 
   enum FingerprintingProtectionType : uint8_t {
     RFP,
+    Profile,
     FPP,
     Baseline,
     None,

@@ -2492,8 +2492,8 @@ void ClientWebGLContext::GetParameter(JSContext* cx, GLenum pname,
           nsAutoCString ua8;
           bc->GetCustomUserAgent(ua8);
           if (ua8.Find("Macintosh") != kNotFound) {
-            fallbackVendor.AssignLiteral("Google Inc. (Apple)");
-            fallbackRenderer.AssignLiteral("Apple GPU");
+            fallbackVendor.AssignLiteral("Apple");
+            fallbackRenderer.AssignLiteral("Apple M1");
             hasFallback = true;
           } else if (ua8.Find("Windows NT") != kNotFound) {
             fallbackVendor.AssignLiteral("Google Inc. (Intel)");
@@ -2502,7 +2502,7 @@ void ClientWebGLContext::GetParameter(JSContext* cx, GLenum pname,
                 " vs_5_0 ps_5_0, D3D11)");
             hasFallback = true;
           } else if (ua8.Find("Linux") != kNotFound) {
-            fallbackVendor.AssignLiteral("Google Inc. (Intel)");
+            fallbackVendor.AssignLiteral("Intel");
             fallbackRenderer.AssignLiteral(
                 "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)");
             hasFallback = true;

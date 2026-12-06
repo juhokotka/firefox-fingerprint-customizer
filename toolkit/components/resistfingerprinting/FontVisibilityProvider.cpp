@@ -84,14 +84,14 @@ FontVisibility FontVisibilityProvider::ComputeFontVisibility() const {
     // But if it is not exempted, and RFP is enabled, we return immediately
     // to prevent the override below from occurring.
     if (nsRFPService::IsRFPPrefEnabled(isPrivate)) {
-      // profileMode: when profileMode is active, return User level so that
-      // all installed fonts pass the visibility level check. The actual
-      // per-container font filtering is done by IsFontAllowedByProfile,
-      // which checks the font family name against the Profile's device.fontSet.
-      if (StaticPrefs::privacy_fingerprint_profileMode()) {
-        return FontVisibility::User;
-      }
       return FontVisibility::Base;
+    }
+    // profileMode: return User level so all installed fonts pass the
+    // visibility level check. The actual per-container font filtering is done
+    // by IsFontAllowedByProfile, which checks the family name against the
+    // Profile's device.fontSet.
+    if (nsRFPService::IsProfileModeEnabled()) {
+      return FontVisibility::User;
     }
 
     level = int32_t(FontVisibility::Base);

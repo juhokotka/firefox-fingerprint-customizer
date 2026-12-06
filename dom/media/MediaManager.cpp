@@ -3479,7 +3479,11 @@ RefPtr<LocalDeviceSetPromise> MediaManager::AnonymizeDevices(
               }
 
               nsString groupId = device->mRawGroupID;
-              if (resistFingerprinting) {
+              // Profile-synthesized devices carry a "profile:" marker so that
+              // their (paired input/output) grouping survives anonymization.
+              // Real devices under RFP still get the coarse per-kind group.
+              if (resistFingerprinting &&
+                  groupId.Find(u"profile:"_ns) != 0) {
                 nsRFPService::GetMediaDeviceGroup(groupId, device->mKind);
               }
               // Use window id to salt group id in order to make it session

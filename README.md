@@ -232,12 +232,12 @@ A profile is generated once at container creation. The authoritative value sets 
 | User Agent | `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0` | `profile.device.userAgent` |
 | Platform | `MacIntel` / `Win32` / `Linux x86_64` | `profile.device.platform` |
 | OS CPU | `Intel Mac OS X 10.15` | `profile.device.oscpu` |
-| Screen | `2560 × 1600`, `pixelDepth: 30` (laptop: fixed; desktop: randomized) | `profile.device.screen` |
+| Screen | `1440 × 900`, `devicePixelRatio: 2`, `pixelDepth: 30` (laptop: fixed; desktop: randomized) | `profile.device.screen` |
 | Hardware Concurrency | `8` / `10` / `12` / `14` / `16` / `24` | `profile.device.hardwareConcurrency` |
 | Touch Points | `0` (every bundled device is a laptop or desktop) | `profile.device.maxTouchPoints` |
 | Device Pixel Ratio | `2.0` (Retina) / `1.5` / `1.25` / `1.0` | `profile.device.devicePixelRatio` |
-| WebGL Vendor | `Google Inc. (Apple)` on macOS; `Google Inc. (NVIDIA / AMD / Intel)` elsewhere | `profile.device.webglVendor` |
-| WebGL Renderer | `Apple GPU` on macOS; platform `ANGLE (...)` strings on Windows/Linux | `profile.device.webglRenderer` |
+| WebGL Vendor | `Apple` on macOS; `NVIDIA Corporation` / `Intel` / `AMD` on Linux; `Google Inc. (NVIDIA / AMD / Intel)` on Windows | `profile.device.webglVendor` |
+| WebGL Renderer | `Apple M<n>` on macOS; native GL strings on Linux (`NVIDIA GeForce RTX 3060/PCIe/SSE2`, `Mesa Intel(...)`); `ANGLE (... Direct3D11 vs_5_0 ps_5_0, D3D11)` on Windows | `profile.device.webglRenderer` |
 | Font Set | Per-OS stock roster (see `FontRosterData.sys.mjs`) | `profile.device.fontSet` |
 | Media Devices | Microphone, Camera, Speakers | `profile.device.mediaDevices` |
 | Audio Sample Rate | `44100` / `48000` | `profile.device.audioSampleRate` |
@@ -245,6 +245,8 @@ A profile is generated once at container creation. The authoritative value sets 
 | Storage Estimate | `10 GiB` quota / real per-origin usage | `profile.storage.quota` |
 
 The claimed **Firefox version** is pinned in each device profile — the current data reports `Firefox/160.0`. An out-of-date UA is itself a fingerprint signal: it triggers "your browser is out of date" detection and makes the profile statistically rare. When the engine baseline moves, update the device UA strings together with the device database instead of leaving them frozen at an older release.
+
+**WebGL strings follow the real Firefox backend per OS**: Windows runs WebGL through ANGLE/D3D11, so `Google Inc. (...)` vendor and `ANGLE (... Direct3D11 ...)` renderer strings are correct there. macOS and Linux use native GL and expose the driver's own strings (`Apple` + `Apple M<n>`, `NVIDIA Corporation` + `NVIDIA GeForce .../PCIe/SSE2`, `Intel`/`AMD` + Mesa renderers) — an `ANGLE` string on Linux would contradict the Firefox UA.
 
 **Storage estimate** — `navigator.storage.estimate()` reports Firefox's real best-effort `quota`: `min(10% of the device's disk, 10 GiB)`, which is a constant **10 GiB** for every device in the pool and matches what Firefox reports on real hardware. `usage` is **not spoofed**: the API is scoped to the current origin group, so the real (already container-partitioned) value is passed through; a container-wide constant would be detectable by writing a few bytes and re-reading it. Results are consistent between main thread and workers.
 
@@ -342,9 +344,9 @@ The HTTP **`Accept-Language`** header is generated from the profile's language l
 | All-in-ones | iMac 24-inch | **Fixed** per model — built-in display |
 | Desktops (no display) | Mac mini, Mac Studio, Mac Pro, Linux/Windows desktops | **Randomized** per profile — real users connect different external monitors |
 
-A MacBook Air M1 has the same 2560×1600 screen whether it is in Tokyo or Berlin; randomizing it would produce a combination that exists on **no real device**. A Mac mini, by contrast, has no built-in display, so fixing one resolution would narrow its fingerprint population unrealistically.
+A MacBook Air M1 has the same **1440×900 logical** resolution (a 2560×1600 panel at 2×) whether it is in Tokyo or Berlin; randomizing it would produce a combination that exists on **no real device**. A Mac mini, by contrast, has no built-in display, so fixing one resolution would narrow its fingerprint population unrealistically.
 
-During profile generation, `_deviceToDict` checks `deviceHasBuiltInDisplay()` (name-based: MacBook/iMac/Laptop → true). For desktops, a random entry is picked from `EXTERNAL_DISPLAYS` (per-OS pool with matching `devicePixelRatio`, `pixelDepth` and `colorDepth`), and the `availTop` / `availHeight` chrome is computed from the OS (macOS/Linux top bar = 23–24 px, Windows taskbar = 40 px). The `screen` and `devicePixelRatio` fields in `DEVICE_DATABASE` for desktop entries are fallback defaults only.
+`screen.width/height` are **CSS logical pixels** — the values the web API reports — and `devicePixelRatio` is stored separately. A 4K monitor at 150% is therefore `2560×1440 @1.5`, never `3840×2160 @1.5` (which would imply a 5760×3240 panel). During profile generation, `_deviceToDict` checks `deviceHasBuiltInDisplay()` (name-based: MacBook/iMac/Laptop → true). For desktops, a random entry is picked from `EXTERNAL_DISPLAYS` (per-OS pool with matching `devicePixelRatio`, `pixelDepth` and `colorDepth`), and the `availTop` / `availHeight` chrome is computed from the OS (macOS/Linux top bar = 23–25 px, Windows taskbar = 40 px). The `screen` and `devicePixelRatio` fields in `DEVICE_DATABASE` for desktop entries are fallback defaults only.
 
 </details>
 

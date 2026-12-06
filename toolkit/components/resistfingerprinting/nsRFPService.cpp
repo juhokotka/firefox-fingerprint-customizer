@@ -259,8 +259,12 @@ nsresult nsRFPService::Init() {
 bool nsRFPService::IsRFPPrefEnabled(bool aIsPrivateMode) {
   return StaticPrefs::privacy_resistFingerprinting_DoNotUseDirectly() ||
          (aIsPrivateMode &&
-          StaticPrefs::privacy_resistFingerprinting_pbmode_DoNotUseDirectly()) ||
-         StaticPrefs::privacy_fingerprint_profileMode();
+          StaticPrefs::privacy_resistFingerprinting_pbmode_DoNotUseDirectly());
+}
+
+/* static */
+bool nsRFPService::IsProfileModeEnabled() {
+  return StaticPrefs::privacy_fingerprint_profileMode();
 }
 
 /* static */
@@ -281,6 +285,10 @@ nsRFPService::FingerprintingProtectionType
 nsRFPService::GetFingerprintingProtectionType(bool aIsPrivateMode) {
   if (nsRFPService::IsRFPPrefEnabled(aIsPrivateMode)) {
     return FingerprintingProtectionType::RFP;
+  }
+
+  if (nsRFPService::IsProfileModeEnabled()) {
+    return FingerprintingProtectionType::Profile;
   }
 
   if (IsFPPEnabled(aIsPrivateMode)) {
@@ -324,6 +332,36 @@ bool nsRFPService::IsTargetActiveForMode(RFPTarget aTarget,
       return sEnabledFingerprintingProtections.contains(aTarget);
     case FingerprintingProtectionType::Baseline:
       return sEnabledFingerprintingProtectionsBase.contains(aTarget);
+    case FingerprintingProtectionType::Profile:
+      // Profile mode is a container-scoped spoofing mode, not RFP. Only the
+      // targets whose interception points actually consume Profile data are
+      // enabled. Everything else (timers, canvas extraction prompts,
+      // timezone/locale, CSS media queries, gamepad/sensors, ...) keeps
+      // normal Firefox behaviour, so a profiled tab is not detectable as an
+      // anti-fingerprinting user.
+      switch (aTarget) {
+        case RFPTarget::CanvasRandomization:
+        case RFPTarget::EfficientCanvasRandomization:
+        case RFPTarget::NavigatorAppVersion:
+        case RFPTarget::NavigatorHWConcurrency:
+        case RFPTarget::NavigatorOscpu:
+        case RFPTarget::NavigatorPlatform:
+        case RFPTarget::NavigatorUserAgent:
+        case RFPTarget::ScreenPixelDepth:
+        case RFPTarget::ScreenRect:
+        case RFPTarget::ScreenAvailRect:
+        case RFPTarget::WindowDevicePixelRatio:
+        case RFPTarget::MediaDevices:
+        case RFPTarget::AudioSampleRate:
+        case RFPTarget::AudioContext:
+        case RFPTarget::FontVisibilityBaseSystem:
+        case RFPTarget::WebGLRenderInfo:
+        case RFPTarget::WebGLRendererConstant:
+        case RFPTarget::MaxTouchPoints:
+          return true;
+        default:
+          return false;
+      }
     case FingerprintingProtectionType::RFP:
       return true;
     default:
@@ -351,6 +389,10 @@ bool nsRFPService::IsRFPEnabledFor(
 
   if (mode == FingerprintingProtectionType::RFP) {
     return true;
+  }
+
+  if (mode == FingerprintingProtectionType::Profile) {
+    return IsTargetActiveForMode(aTarget, mode);
   }
 
   if (aOverriddenFingerprintingSettings) {
@@ -3139,6 +3181,15 @@ void nsRFPService::GetMediaDeviceName(nsString& aName,
         case dom::MediaDeviceKind::Audiooutput:
           kindStr = "audiooutput"_ns;
           break;
+      }
+      for (const auto& dev : devices) {
+        if (dev.kind() == kindStr &&
+            NS_ConvertUTF8toUTF16(dev.label()).Equals(aName)) {
+          // Keep the device's own label: with multiple devices of the same
+          // kind this preserves distinct names/ids instead of collapsing all
+          // of them onto the first entry.
+          return;
+        }
       }
       for (const auto& dev : devices) {
         if (dev.kind() == kindStr) {

@@ -2782,8 +2782,9 @@ bool nsContentUtils::ETPSaysShouldNotResistFingerprinting(
   // A positive return from this function should always be obeyed.
   // A negative return means we should keep checking things.
 
-  // We do not want this check to apply to RFP, only to FPP.
-  if (nsRFPService::IsRFPPrefEnabled(aIsPBM)) {
+  // We do not want this check to apply to RFP or Profile mode, only to FPP.
+  if (nsRFPService::IsRFPPrefEnabled(aIsPBM) ||
+      nsRFPService::IsProfileModeEnabled()) {
     // In RFP, never use the ETP toggle to exempt.
     // We can safely return false here even if we are not in PBM mode
     // and RFP_pbmode is enabled because we will later see that and
