@@ -4,12 +4,15 @@
 
 /* the features that media queries can test */
 
+#include <cmath>
+
 #include "PreferenceSheet.h"
 #include "mozilla/GeckoBindings.h"
 #include "mozilla/LookAndFeel.h"
 #include "mozilla/RelativeLuminanceUtils.h"
 #include "mozilla/StaticPrefs_browser.h"
 #include "mozilla/StaticPrefs_gfx.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StyleSheet.h"
 #include "mozilla/StyleSheetInlines.h"
 #include "mozilla/dom/BrowsingContextBinding.h"
@@ -25,6 +28,7 @@
 #include "nsGlobalWindowOuter.h"
 #include "nsIBaseWindow.h"
 #include "nsIDocShell.h"
+#include "nsIPrincipal.h"
 #include "nsIPrintSettings.h"
 #include "nsIWidget.h"
 #include "nsPresContext.h"
@@ -60,6 +64,22 @@ static nsSize GetSize(const Document& aDocument) {
 // A helper for three features below.
 static nsSize GetDeviceSize(const Document& aDocument) {
   if (aDocument.ShouldResistFingerprinting(RFPTarget::CSSDeviceSize)) {
+    // profileMode: report the Profile's screen size so device-width/height
+    // agree with screen.width/height instead of the window inner size.
+    if (dom::BrowsingContext* bc = aDocument.GetBrowsingContext()) {
+      uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
+        dom::ProfileArgs profile;
+        if (dom::WindowGlobalChild::GetProfileForUserContextId(userContextId,
+                                                               &profile) &&
+            profile.device().isSome()) {
+          const auto& screen = profile.device().ref().screen();
+          return CSSPixel::ToAppUnits(
+              CSSIntSize(screen.width(), screen.height()));
+        }
+      }
+    }
     return GetSize(aDocument);
   }
 
@@ -176,7 +196,22 @@ int32_t Gecko_MediaFeatures_GetColorDepth(const Document* aDocument) {
   // rendered.
   int32_t depth = 24;
 
-  if (!aDocument->ShouldResistFingerprinting(RFPTarget::CSSColorInfo)) {
+  if (aDocument->ShouldResistFingerprinting(RFPTarget::CSSColorInfo)) {
+    // profileMode: keep the CSS color depth consistent with the spoofed
+    // screen.colorDepth (e.g. 30 -> 10 bits per component on Retina Macs).
+    if (dom::BrowsingContext* bc = aDocument->GetBrowsingContext()) {
+      uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
+        dom::ProfileArgs profile;
+        if (dom::WindowGlobalChild::GetProfileForUserContextId(userContextId,
+                                                               &profile) &&
+            profile.device().isSome()) {
+          depth = profile.device().ref().screen().colorDepth();
+        }
+      }
+    }
+  } else {
     if (nsDeviceContext* dx = GetDeviceContextFor(aDocument)) {
       depth = dx->GetDepth();
     }
@@ -198,6 +233,34 @@ float Gecko_MediaFeatures_GetResolution(const Document* aDocument) {
     return 1.;
   }
 
+  // Profile mode: container media queries must report the exact same resolution
+  // as window.devicePixelRatio (which also checks Profile before OverrideDPPX).
+  // UC0 (userContextId == 0) never enters this block and stays stock.
+  if (StaticPrefs::privacy_fingerprint_profileMode()) {
+    uint32_t userContextId = 0;
+    if (dom::BrowsingContext* bc = aDocument->GetBrowsingContext()) {
+      userContextId = bc->OriginAttributesRef().mUserContextId;
+    } else if (nsIPrincipal* principal = aDocument->NodePrincipal()) {
+      userContextId = principal->OriginAttributesRef().mUserContextId;
+    }
+    if (userContextId != 0) {
+      dom::ProfileArgs profile;
+      if (dom::WindowGlobalChild::GetProfileForUserContextId(userContextId,
+                                                             &profile) &&
+          profile.device().isSome()) {
+        double zoom = 1.0;
+        float systemZoom = LookAndFeel::SystemZoomSettings().mFullZoom;
+        if (systemZoom > 0.0f) {
+          zoom = double(pc->GetFullZoom()) / double(systemZoom);
+        }
+        if (!std::isfinite(zoom) || zoom <= 0.0) {
+          zoom = 1.0;
+        }
+        return float(profile.device().ref().devicePixelRatio() * zoom);
+      }
+    }
+  }
+
   if (pc->GetOverrideDPPX() > 0.) {
     return pc->GetOverrideDPPX();
   }
@@ -205,12 +268,23 @@ float Gecko_MediaFeatures_GetResolution(const Document* aDocument) {
   if (aDocument->ShouldResistFingerprinting(RFPTarget::CSSResolution)) {
     if (dom::BrowsingContext* bc = aDocument->GetBrowsingContext()) {
       uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-      if (userContextId != 0) {
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
         dom::ProfileArgs profile;
         if (dom::WindowGlobalChild::GetProfileForUserContextId(userContextId,
                                                                &profile) &&
             profile.device().isSome()) {
-          return profile.device().ref().devicePixelRatio();
+          // Match window.devicePixelRatio: baseline Profile DPR scaled by
+          // page zoom (excluding system zoom).
+          double zoom = 1.0;
+          float systemZoom = LookAndFeel::SystemZoomSettings().mFullZoom;
+          if (systemZoom > 0.0f) {
+            zoom = double(pc->GetFullZoom()) / double(systemZoom);
+          }
+          if (!std::isfinite(zoom) || zoom <= 0.0) {
+            zoom = 1.0;
+          }
+          return float(profile.device().ref().devicePixelRatio() * zoom);
         }
       }
     }

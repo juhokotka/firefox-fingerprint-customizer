@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <cmath>
 #include <cstdint>
 #include <new>
 #include <utility>
@@ -79,6 +80,7 @@
 #include "mozilla/StaticPrefs_docshell.h"
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/StaticPrefs_extensions.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StorageAccess.h"
 #include "mozilla/StoragePrincipalHelper.h"
 #include "mozilla/TelemetryHistogramEnums.h"
@@ -3823,12 +3825,24 @@ double nsGlobalWindowInner::GetDevicePixelRatio(CallerType aCallerType,
     // profileMode: return Profile's devicePixelRatio if available.
     if (BrowsingContext* bc = GetBrowsingContext()) {
       uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-      if (userContextId != 0) {
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
         ProfileArgs profile;
         if (WindowGlobalChild::GetProfileForUserContextId(userContextId,
                                                           &profile) &&
             profile.device().isSome()) {
-          return profile.device().ref().devicePixelRatio();
+          // The Profile's DPR is the baseline at 100% browser zoom. Scale it
+          // by the page zoom (excluding system zoom, as the RFP helper does)
+          // so zooming changes devicePixelRatio like stock Firefox.
+          double zoom = 1.0;
+          float systemZoom = LookAndFeel::SystemZoomSettings().mFullZoom;
+          if (systemZoom > 0.0f) {
+            zoom = double(presContext->GetFullZoom()) / double(systemZoom);
+          }
+          if (!std::isfinite(zoom) || zoom <= 0.0) {
+            zoom = 1.0;
+          }
+          return profile.device().ref().devicePixelRatio() * zoom;
         }
       }
     }

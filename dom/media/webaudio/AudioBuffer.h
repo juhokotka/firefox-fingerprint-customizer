@@ -76,6 +76,10 @@ class AudioBuffer final : public nsWrapperCache {
 
   uint32_t Length() const { return mSharedChannels.mDuration; }
 
+  // profileMode: apply a small, deterministic per-container noise pattern to
+  // rendered non-zero offline audio samples (no-op when aSeed == 0).
+  void ApplyOfflineFingerprintNoise(JSContext* aJSContext, uint64_t aSeed);
+
   double Duration() const {
     return Length() / static_cast<double>(mSampleRate);
   }

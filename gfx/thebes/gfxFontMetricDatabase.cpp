@@ -21,6 +21,8 @@
 namespace mozilla {
 namespace gfx {
 
+static StaticMutex gDatabaseMutex;
+
 // ---------------------------------------------------------------------------
 // Font family cross-OS mapping table
 // ---------------------------------------------------------------------------
@@ -229,6 +231,29 @@ nsCString gfxFontMetricDatabase::MapFontFamily(const nsACString& aFamily,
     return nsCString(aFamily);
   }
 
+  // A family that exists natively on the target OS must keep its own metrics.
+  // The mapping table below is not directional, so without this check a name
+  // that appears in another OS's column (e.g. "Arial" in the Windows column of
+  // the Helvetica Neue row) would be remapped even when the target OS ships
+  // that exact family (macOS Arial would become Helvetica Neue).
+  {
+    StaticMutexAutoLock lock(gDatabaseMutex);
+    EnsureLoadedLocked();
+    auto& targetMap = GetFontMap(aTarget);
+    if (targetMap.Contains(aFamily)) {
+      return nsCString(aFamily);
+    }
+    nsAutoCString lowerFamily(aFamily);
+    ToLowerCase(lowerFamily);
+    for (auto iter = targetMap.Iter(); !iter.Done(); iter.Next()) {
+      nsAutoCString lowerKey(iter.Key());
+      ToLowerCase(lowerKey);
+      if (lowerKey.Equals(lowerFamily)) {
+        return nsCString(aFamily);
+      }
+    }
+  }
+
   // Look up in the mapping table
   for (const auto& m : kFontMappings) {
     const char* targetName = nullptr;
@@ -272,8 +297,6 @@ nsCString gfxFontMetricDatabase::MapFontFamily(const nsACString& aFamily,
 // ---------------------------------------------------------------------------
 // Metric database storage and loading
 // ---------------------------------------------------------------------------
-
-static StaticMutex gDatabaseMutex;
 
 struct DatabaseState {
   bool macosLoaded = false;
@@ -663,8 +686,7 @@ void gfxFontMetricDatabase::LoadOSData(TargetOS aOS, const char* aFilename) {
 }
 
 // static
-void gfxFontMetricDatabase::EnsureLoaded() {
-  StaticMutexAutoLock lock(gDatabaseMutex);
+void gfxFontMetricDatabase::EnsureLoadedLocked() {
   auto& state = GetState();
 
   if (!state.macosLoaded) {
@@ -679,6 +701,12 @@ void gfxFontMetricDatabase::EnsureLoaded() {
     LoadOSData(TargetOS::Linux, "font_metrics_linux.json");
     state.linuxLoaded = true;
   }
+}
+
+// static
+void gfxFontMetricDatabase::EnsureLoaded() {
+  StaticMutexAutoLock lock(gDatabaseMutex);
+  EnsureLoadedLocked();
 }
 
 // static
@@ -706,6 +734,7 @@ mozilla::Maybe<int32_t> gfxFontMetricDatabase::GetAdvanceWidth(
   }
 
   StaticMutexAutoLock lock(gDatabaseMutex);
+  EnsureLoadedLocked();
   auto& fontMap = GetFontMap(aOS);
 
   // Try exact match first, then case-insensitive
@@ -748,6 +777,7 @@ gfxFontMetricDatabase::GetFontMetrics(TargetOS aOS, const nsACString& aFamily) {
   }
 
   StaticMutexAutoLock lock(gDatabaseMutex);
+  EnsureLoadedLocked();
   auto& fontMap = GetFontMap(aOS);
 
   const FontData* data = nullptr;

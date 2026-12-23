@@ -1479,6 +1479,36 @@ void WindowGlobalChild::ClearProfileForUserContextId(
   ProfileCache().Remove(aUserContextId);
 }
 
+/* static */
+void WindowGlobalChild::SetProfileForUserContextId(
+    uint32_t aUserContextId, const ProfileArgs& aProfile) {
+  if (aUserContextId == 0) {
+    return;
+  }
+  {
+    mozilla::StaticMutexAutoLock lock(sProfileCacheMutex);
+    ProfileCache().InsertOrUpdate(aUserContextId,
+                                  MakeUnique<ProfileArgs>(aProfile));
+  }
+  nsTArray<uint8_t> textSeed;
+  nsAutoCString targetPlatform;
+  if (aProfile.noise().isSome()) {
+    textSeed = aProfile.noise().ref().textSeed().Clone();
+  }
+  if (aProfile.device().isSome()) {
+    targetPlatform = aProfile.device().ref().platform();
+  }
+  if (!textSeed.IsEmpty() || !targetPlatform.IsEmpty()) {
+    gfxTextFingerprint::SetSeed(aUserContextId, textSeed, targetPlatform);
+  } else {
+    gfxTextFingerprint::ClearSeed(aUserContextId);
+  }
+  if (gfxPlatformFontList* pfl =
+          gfxPlatformFontList::PlatformFontList(false)) {
+    pfl->ClearSpoofedFamilies(aUserContextId);
+  }
+}
+
 // ── Per-container font roster checks ────────────────────────────────
 // Shared by every FontVisibilityProvider implementation. Before this existed
 // the logic lived only in nsPresContext, so OffscreenCanvas and WorkerPrivate
@@ -1513,6 +1543,15 @@ mozilla::ipc::IPCResult WindowGlobalChild::RecvUpdateProfile(
     return IPC_OK();
   }
   uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
+  if (userContextId == 0) {
+    // UC0 (non-container) tabs are stock Firefox and never use a Profile.
+    {
+      mozilla::StaticMutexAutoLock lock(sProfileCacheMutex);
+      ProfileCache().Remove(0);
+    }
+    gfxTextFingerprint::ClearSeed(0);
+    return IPC_OK();
+  }
 
   auto& cache = ProfileCache();
   if (aProfile.isSome()) {

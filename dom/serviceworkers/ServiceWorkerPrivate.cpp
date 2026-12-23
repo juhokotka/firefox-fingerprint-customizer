@@ -27,6 +27,9 @@
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StoragePrincipalHelper.h"
+#include "mozilla/dom/WindowGlobalChild.h"
+#include "mozilla/dom/WindowGlobalTypes.h"
+#include "mozilla/dom/WindowGlobalParent.h"
 #include "mozilla/dom/Client.h"
 #include "mozilla/dom/ClientIPCTypes.h"
 #include "mozilla/dom/ClientManager.h"
@@ -804,6 +807,44 @@ nsresult ServiceWorkerPrivate::Initialize() {
       static_cast<nsILoadInfo::IPAddressSpace>(regInfo->GetIPAddressSpace());
   ipcClientInfo.SetPolicyContainerArgs(policyContainerArgs);
 
+  Maybe<ProfileArgs> profileArg;
+  uint32_t userContextId = principal->OriginAttributesRef().mUserContextId;
+  if (userContextId != 0 &&
+      StaticPrefs::privacy_fingerprint_profileMode()) {
+    ProfileArgs profile;
+    bool found =
+        XRE_IsParentProcess()
+            ? WindowGlobalParent::GetCachedProfile(userContextId, &profile)
+            : WindowGlobalChild::GetProfileForUserContextId(userContextId,
+                                                            &profile);
+    if (found) {
+      profileArg.emplace(profile);
+    }
+  }
+
+  // Upstream leaves language/timezone override fields empty for ServiceWorkers
+  // (see Bug 2040904 / Bug 2039330 comments below). Populate them from the
+  // container's Profile so the SW realm's JS timezone/locale and
+  // WorkerNavigator.languages match the page instead of the host.
+  nsCString languageOverrideLocale;
+  nsTArray<nsString> languageOverride;
+  nsString timezoneOverride;
+  if (profileArg.isSome() && profileArg.ref().location().isSome()) {
+    const FingerprintLocationArgs& loc = profileArg.ref().location().ref();
+    for (const nsCString& lang : loc.languages()) {
+      languageOverride.AppendElement(NS_ConvertUTF8toUTF16(lang));
+    }
+    if (!loc.languages().IsEmpty()) {
+      languageOverrideLocale = loc.languages()[0];
+    } else if (!loc.language().IsEmpty()) {
+      languageOverrideLocale = loc.language();
+      languageOverride.AppendElement(NS_ConvertUTF8toUTF16(loc.language()));
+    }
+    if (!loc.timezoneStr().IsEmpty()) {
+      timezoneOverride = NS_ConvertUTF8toUTF16(loc.timezoneStr());
+    }
+  }
+
   mRemoteWorkerData = RemoteWorkerData(
       NS_ConvertUTF8toUTF16(mInfo->ScriptSpec()), baseScriptURL, baseScriptURL,
       workerOptions,
@@ -829,9 +870,9 @@ nsresult ServiceWorkerPrivate::Initialize() {
       OriginTrials(), std::move(serviceWorkerData), regInfo->AgentClusterId(),
       remoteType.unwrap(),
       // Bug 2040904. Add support for language override for service workers.
-      ""_ns, nsTArray<nsString>(),
+      languageOverrideLocale, languageOverride,
       // Bug 2039330. Add support for timezone override for service workers.
-      u""_ns);
+      timezoneOverride, profileArg);
 
   mRemoteWorkerData.referrerInfo() = MakeAndAddRef<ReferrerInfo>(nullptr);
 

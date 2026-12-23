@@ -854,6 +854,20 @@ const EXTERNAL_DISPLAYS = {
   ],
 };
 
+// Uniformly pick an index using the platform CSPRNG rather than Math.random.
+function randomIndex(aLength) {
+  if (aLength <= 0) {
+    return 0;
+  }
+  // Rejection sampling avoids the modulo bias of a plain `% aLength`.
+  let limit = Math.floor(0x100000000 / aLength) * aLength;
+  let value = new Uint32Array(1);
+  do {
+    crypto.getRandomValues(value);
+  } while (value[0] >= limit);
+  return value[0] % aLength;
+}
+
 function deviceHasBuiltInDisplay(device) {
   let name = (device.name || "").toLowerCase();
   return name.includes("macbook") || name.includes("imac") || name.includes("laptop");
@@ -899,6 +913,17 @@ export const FingerprintProfileStore = {
   // _installWindowGlobalObserver().
   _parentCachePrimed: new Set(),
   _windowGlobalObserverInstalled: false,
+
+  // Whether WindowGlobalParent's parent-side Profile cache already holds this
+  // container's Profile (so new WindowGlobals will receive it via the
+  // isInitialSync replay in WindowGlobalParent::Init).
+  isParentCachePrimed(userContextId) {
+    return this._parentCachePrimed.has(userContextId);
+  },
+
+  markParentCachePrimed(userContextId) {
+    this._parentCachePrimed.add(userContextId);
+  },
 
   getAvailableDeviceTypes() {
     return Object.keys(DEVICE_DATABASE);
@@ -960,18 +985,18 @@ export const FingerprintProfileStore = {
       if (!variants || variants.length === 0) {
         throw new Error(`Unknown device type: ${deviceType}`);
       }
-      device = variants[Math.floor(Math.random() * variants.length)];
+      device = variants[randomIndex(variants.length)];
     } else {
       // Pick a completely random device
       let allTypes = Object.keys(DEVICE_DATABASE);
-      let randomType = allTypes[Math.floor(Math.random() * allTypes.length)];
-      device = DEVICE_DATABASE[randomType][Math.floor(Math.random() * DEVICE_DATABASE[randomType].length)];
+      let randomType = allTypes[randomIndex(allTypes.length)];
+      device = DEVICE_DATABASE[randomType][randomIndex(DEVICE_DATABASE[randomType].length)];
       resolvedType = randomType;
     }
 
     let location = country
       ? LOCATION_DATABASE.find(l => l.country === country)
-      : LOCATION_DATABASE[Math.floor(Math.random() * LOCATION_DATABASE.length)];
+      : LOCATION_DATABASE[randomIndex(LOCATION_DATABASE.length)];
     if (!location) {
       throw new Error(`Unknown country: ${country}`);
     }
@@ -984,7 +1009,7 @@ export const FingerprintProfileStore = {
     let devicePixelRatio;
     if (!deviceHasBuiltInDisplay(device)) {
       let pool = EXTERNAL_DISPLAYS[deviceType] || EXTERNAL_DISPLAYS.Mac;
-      let display = pool[Math.floor(Math.random() * pool.length)];
+      let display = pool[randomIndex(pool.length)];
       if (deviceType === "Windows") {
         screen = {
           width: display.width,
@@ -1074,8 +1099,10 @@ export const FingerprintProfileStore = {
         languages: [...location.languages],
       },
       noise: {
+        // Canvas and WebGL readback share the session key derived from this
+        // seed (see nsRFPService::GetBrowsingSessionKey), so one seed covers
+        // both surfaces.
         canvasSeed: generateRandomBytes(16),
-        webglSeed: generateRandomBytes(16),
         textSeed: generateRandomBytes(16),
       },
       storage: this._generateStorage(device),
@@ -1094,11 +1121,21 @@ export const FingerprintProfileStore = {
    *   precedence over deviceType.
    * @returns {object|null} The updated profile, or null if none exists.
    */
-  rerollDevice(userContextId, { deviceType, deviceVariant } = {}) {
+  rerollDevice(userContextId, options = {}) {
     let profile = this.getProfile(userContextId);
     if (!profile) {
       return null;
     }
+    this.rerollProfileDevice(profile, options);
+    this.saveProfile(userContextId, profile);
+    return profile;
+  },
+
+  /**
+   * Purely re-randomize the device layer of an in-memory profile dict (no
+   * persistence). Used by the detailed editor so Cancel can discard changes.
+   */
+  rerollProfileDevice(profile, { deviceType, deviceVariant } = {}) {
     let device;
     if (deviceVariant) {
       for (let type of Object.keys(DEVICE_DATABASE)) {
@@ -1116,35 +1153,22 @@ export const FingerprintProfileStore = {
       if (!variants || variants.length === 0) {
         throw new Error(`Unknown device type: ${deviceType}`);
       }
-      device = variants[Math.floor(Math.random() * variants.length)];
+      device = variants[randomIndex(variants.length)];
     } else {
       let allTypes = Object.keys(DEVICE_DATABASE);
-      let randomType = allTypes[Math.floor(Math.random() * allTypes.length)];
-      device = DEVICE_DATABASE[randomType][Math.floor(Math.random() * DEVICE_DATABASE[randomType].length)];
+      let randomType = allTypes[randomIndex(allTypes.length)];
+      device = DEVICE_DATABASE[randomType][randomIndex(DEVICE_DATABASE[randomType].length)];
     }
-    // Determine the device type for storage
-    let resolvedType = deviceType || "";
-    if (!resolvedType) {
-      if (deviceVariant) {
-        for (let type of Object.keys(DEVICE_DATABASE)) {
-          if (DEVICE_DATABASE[type].includes(device)) {
-            resolvedType = type;
-            break;
-          }
-        }
-      } else {
-        // Random selection — find which type the device belongs to
-        for (let type of Object.keys(DEVICE_DATABASE)) {
-          if (DEVICE_DATABASE[type].includes(device)) {
-            resolvedType = type;
-            break;
-          }
-        }
-      }
-    }
+    // Derive the type from the selected device itself. Callers may pass a
+    // deviceType together with a deviceVariant from another OS; trusting the
+    // argument would mis-classify the device (e.g. use the Mac external
+    // display pool for a Windows device).
+    let resolvedType =
+      Object.keys(DEVICE_DATABASE).find(type =>
+        DEVICE_DATABASE[type].includes(device)
+      ) || deviceType || "";
     profile.device = this._deviceToDict(device, resolvedType);
     profile.storage = this._generateStorage(device);
-    this.saveProfile(userContextId, profile);
     return profile;
   },
 
@@ -1156,9 +1180,15 @@ export const FingerprintProfileStore = {
     if (!profile) {
       return null;
     }
+    this.rerollProfileLocation(profile, country);
+    this.saveProfile(userContextId, profile);
+    return profile;
+  },
+
+  rerollProfileLocation(profile, country) {
     let location = country
       ? LOCATION_DATABASE.find(l => l.country === country)
-      : LOCATION_DATABASE[Math.floor(Math.random() * LOCATION_DATABASE.length)];
+      : LOCATION_DATABASE[randomIndex(LOCATION_DATABASE.length)];
     if (!location) {
       throw new Error(`Unknown country: ${country}`);
     }
@@ -1168,12 +1198,11 @@ export const FingerprintProfileStore = {
       language: location.language,
       languages: [...location.languages],
     };
-    this.saveProfile(userContextId, profile);
     return profile;
   },
 
   /**
-   * Re-randomize only the noise layer (canvas/webgl seeds), keeping device
+   * Re-randomize only the noise layer (canvas and text seeds), keeping device
    * and location unchanged.
    */
   rerollNoise(userContextId) {
@@ -1181,12 +1210,16 @@ export const FingerprintProfileStore = {
     if (!profile) {
       return null;
     }
+    this.rerollProfileNoise(profile);
+    this.saveProfile(userContextId, profile);
+    return profile;
+  },
+
+  rerollProfileNoise(profile) {
     profile.noise = {
       canvasSeed: generateRandomBytes(16),
-      webglSeed: generateRandomBytes(16),
       textSeed: generateRandomBytes(16),
     };
-    this.saveProfile(userContextId, profile);
     return profile;
   },
 
@@ -1257,6 +1290,7 @@ export const FingerprintProfileStore = {
    */
   async removeProfile(userContextId) {
     this._cache.delete(userContextId);
+    this._parentCachePrimed.delete(userContextId);
     if (userContextId !== 0) {
       lazy.ContainerAdapter.removeFingerprintProfile(userContextId);
     }
@@ -1269,61 +1303,48 @@ export const FingerprintProfileStore = {
     lazy.ProfileSyncAdapter.syncProfileToContentProcesses(userContextId, null);
   },
 
+  _defaultProfileObserverInstalled: false,
+
   /**
-   * profileMode: the Profile used by non-container tabs (userContextId 0).
-   *
-   * Containers get their Profile from ContextualIdentityService; there is no
-   * container identity 0, so without this those tabs have no Profile at all
-   * and every font-roster check fails open, exposing the host's full font
-   * table. The default is generated once (fixed Windows device + en-US),
-   * persisted, and re-synced on every startup.
-   *
-   * @returns {Promise<object|null>} the default profile, or null when
-   *   profileMode is off.
+   * Push every container's stored Profile (and BC overrides) to the tabs that
+   * are currently open. Used when Privacy/container mode is turned back on so
+   * tabs that were open while profiling was disabled regain their identity.
    */
-  async ensureDefaultProfile() {
+  _syncAllContainerProfiles() {
     if (!Services.prefs.getBoolPref("privacy.fingerprint.profileMode", false)) {
-      return null;
+      return;
     }
-    this._installDefaultProfileObserver();
-    this._installWindowGlobalObserver();
-    if (this._cache.has(0)) {
-      return this._cache.get(0);
-    }
-    let stored = null;
-    try {
-      stored = await lazy.StorageAdapter.read(0);
-    } catch (e) {
-      // Unreadable or missing: regenerate below.
-    }
-    if (!stored) {
-      stored = this._buildProfile(
-        DEVICE_DATABASE.Windows[0],
-        LOCATION_DATABASE[0],
-        "Windows"
-      );
-      try {
-        await lazy.StorageAdapter.write(0, stored);
-      } catch (e) {
-        Cu.reportError(
-          `FingerprintProfileStore: failed to write default profile: ${e}`
-        );
+    for (let identity of lazy.ContainerAdapter.getContainers()) {
+      let ucId = identity.userContextId;
+      let profile = this.getProfile(ucId);
+      if (!profile) {
+        continue;
+      }
+      let pushed =
+        lazy.ProfileSyncAdapter.syncProfileToContentProcesses(ucId, profile);
+      if (pushed) {
+        this._parentCachePrimed.add(ucId);
+      } else {
+        this._parentCachePrimed.delete(ucId);
+        this._installWindowGlobalObserver();
       }
     }
-    this._cache.set(0, stored);
-    let pushed = lazy.ProfileSyncAdapter.syncProfileToContentProcesses(0, stored);
-    if (pushed) {
-      this._parentCachePrimed.add(0);
-    } else {
-      // No tab has a WindowGlobal yet (typical at startup), so the parent
-      // cache is still empty; the observer installed above will push this
-      // profile as soon as the first WindowGlobal for this container exists.
-      this._parentCachePrimed.delete(0);
-    }
-    return stored;
   },
 
-  _defaultProfileObserverInstalled: false,
+  /**
+   * Clear the active Profile cache and BrowsingContext overrides for every
+   * container's open tabs without deleting the persisted Profiles. Called when
+   * profileMode is turned off: Normal Mode must be stock Firefox, not a
+   * half-spoofed hybrid (UA/locale overrides and WebGL/font state surviving
+   * while ShouldResistFingerprinting targets are off).
+   */
+  _clearAllActiveContainerProfiles() {
+    for (let identity of lazy.ContainerAdapter.getContainers()) {
+      let ucId = identity.userContextId;
+      this._parentCachePrimed.delete(ucId);
+      lazy.ProfileSyncAdapter.syncProfileToContentProcesses(ucId, null);
+    }
+  },
 
   _installDefaultProfileObserver() {
     if (this._defaultProfileObserverInstalled) {
@@ -1332,8 +1353,11 @@ export const FingerprintProfileStore = {
     this._defaultProfileObserverInstalled = true;
     Services.prefs.addObserver("privacy.fingerprint.profileMode", () => {
       if (Services.prefs.getBoolPref("privacy.fingerprint.profileMode", false)) {
-        this.ensureDefaultProfile().catch(Cu.reportError);
+        this._syncAllContainerProfiles();
       } else {
+        this._clearAllActiveContainerProfiles();
+        // Clean up legacy/testing default-profile state; UC0 tabs are stock
+        // Firefox and never receive a Profile.
         this.removeProfile(0).catch(Cu.reportError);
       }
     });
@@ -1359,11 +1383,31 @@ export const FingerprintProfileStore = {
         return;
       }
       let userContextId = bc.originAttributes.userContextId;
-      if (this._parentCachePrimed.has(userContextId)) {
+      // UC0 (non-container) tabs are stock Firefox in Profile mode.
+      if (!userContextId ||
+          !Services.prefs.getBoolPref("privacy.fingerprint.profileMode", false)) {
         return;
       }
-      let profile = this._cache.get(userContextId);
+      let profile = this._cache.get(userContextId) || this.getProfile(userContextId);
       if (!profile) {
+        return;
+      }
+      // Always (re)apply BrowsingContext overrides for a newly created
+      // container WindowGlobal, even when the parent Profile cache is already
+      // primed: WindowGlobalParent::Init() only replays ProfileArgs, not BC
+      // overrides. This is what lazily restored session tabs hit.
+      try {
+        // BC overrides are inherited by subframes, so only set them once on
+        // the top-level BrowsingContext.
+        if (bc.top === bc) {
+          lazy.ProfileSyncAdapter.applyBrowsingContextOverrides(bc, profile);
+        }
+      } catch (e) {
+        Cu.reportError(
+          `FingerprintProfileStore: failed to apply BC overrides to a new WindowGlobal: ${e}`
+        );
+      }
+      if (this._parentCachePrimed.has(userContextId)) {
         return;
       }
       try {
@@ -1377,3 +1421,11 @@ export const FingerprintProfileStore = {
     }, "window-global-created");
   },
 };
+
+// Install the profileMode pref observer as soon as the module is loaded so
+// runtime toggles of Privacy Mode re-sync/clear container Profiles immediately.
+// The WindowGlobal observer is also installed eagerly so lazily restored or
+// newly created WindowGlobals in a container receive the cached Profile even
+// when no tab had a live WindowGlobal at startup.
+FingerprintProfileStore._installDefaultProfileObserver();
+FingerprintProfileStore._installWindowGlobalObserver();

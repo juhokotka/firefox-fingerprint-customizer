@@ -41,6 +41,7 @@
 #include "mozilla/Preferences.h"
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/StaticPrefs_media.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/TaskDispatcher.h"
 #include "mozilla/dom/BaseAudioContextBinding.h"
 #include "mozilla/dom/BrowsingContext.h"
@@ -3562,7 +3563,8 @@ MediaTrackGraphImpl* MediaTrackGraphImpl::GetInstanceIfExists(
 // Returns the profile's audio sample rate for the given window's container, or
 // 0 if no profile is set.
 static TrackRate ProfileSampleRate(nsPIDOMWindowInner* aWindow) {
-  if (!aWindow) {
+  if (!aWindow ||
+      !StaticPrefs::privacy_fingerprint_profileMode()) {
     return 0;
   }
   BrowsingContext* bc = aWindow->GetBrowsingContext();

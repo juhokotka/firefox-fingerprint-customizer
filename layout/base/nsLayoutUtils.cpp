@@ -24,6 +24,10 @@
 #include "gfx2DGlue.h"
 #include "gfxContext.h"
 #include "gfxDrawable.h"
+#include "gfxFontMetricDatabase.h"
+#include "gfxTextFingerprint.h"
+#include "mozilla/StaticPrefs_privacy.h"
+#include "mozilla/dom/BrowsingContext.h"
 #include "gfxEnv.h"
 #include "gfxMatrix.h"
 #include "gfxPlatform.h"
@@ -9899,11 +9903,37 @@ void nsLayoutUtils::ComputeSystemFont(nsFont* aSystemFont,
                                       const Document* aDocument) {
   gfxFontStyle fontStyle;
   nsAutoString systemFontName;
-  if (aDocument->ShouldResistFingerprinting(
-          RFPTarget::FontVisibilityRestrictGenerics)) {
-    GetSpoofedSystemFontForRFP(aFontID, fontStyle, systemFontName);
-  } else if (!LookAndFeel::GetFont(aFontID, systemFontName, fontStyle)) {
-    return;
+  bool handledByProfile = false;
+  // profileMode: resolve CSS system font shorthands (menu, caption, etc.) to the
+  // target OS system font family instead of the host's (-apple-system on macOS),
+  // which would otherwise be directly readable via getComputedStyle().fontFamily.
+  if (StaticPrefs::privacy_fingerprint_profileMode() && aDocument) {
+    BrowsingContext* bc = aDocument->GetBrowsingContext();
+    uint32_t uc = bc ? bc->OriginAttributesRef().mUserContextId : 0;
+    if (uc != 0) {
+      nsCString platform = gfxTextFingerprint::GetTargetPlatform(uc);
+      gfxFontMetricDatabase::TargetOS targetOS =
+          gfxFontMetricDatabase::PlatformToOS(platform);
+      if (targetOS == gfxFontMetricDatabase::TargetOS::Windows) {
+        systemFontName = u"Segoe UI"_ns;
+        fontStyle.size = 12;
+        fontStyle.systemFont = true;
+        handledByProfile = true;
+      } else if (targetOS == gfxFontMetricDatabase::TargetOS::Linux) {
+        systemFontName = u"sans-serif"_ns;
+        fontStyle.size = 13;
+        fontStyle.systemFont = true;
+        handledByProfile = true;
+      }
+    }
+  }
+  if (!handledByProfile) {
+    if (aDocument->ShouldResistFingerprinting(
+            RFPTarget::FontVisibilityRestrictGenerics)) {
+      GetSpoofedSystemFontForRFP(aFontID, fontStyle, systemFontName);
+    } else if (!LookAndFeel::GetFont(aFontID, systemFontName, fontStyle)) {
+      return;
+    }
   }
   systemFontName.Trim("\"'");
   NS_ConvertUTF16toUTF8 nameu8(systemFontName);

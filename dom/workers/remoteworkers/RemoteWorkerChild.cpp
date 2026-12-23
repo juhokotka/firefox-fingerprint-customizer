@@ -35,6 +35,7 @@
 #include "mozilla/dom/WorkerPrivate.h"
 #include "mozilla/dom/WorkerRef.h"
 #include "mozilla/dom/WorkerRunnable.h"
+#include "mozilla/dom/WindowGlobalChild.h"
 #include "mozilla/dom/WorkerScope.h"
 #include "mozilla/dom/workerinternals/ScriptLoader.h"
 #include "mozilla/ipc/BackgroundUtils.h"
@@ -302,6 +303,15 @@ nsresult RemoteWorkerChild::ExecWorkerOnMainThread(
 
   nsCOMPtr<nsIPrincipal> principal = principalOrErr.unwrap();
 
+  // Seed the process-wide Profile cache for container-scoped remote workers.
+  // These worker processes may host no WindowGlobal for the container, so the
+  // normal UpdateProfile IPC path never reaches them.
+  uint32_t userContextId = principal->OriginAttributesRef().mUserContextId;
+  if (userContextId != 0 && aData.profile().isSome()) {
+    WindowGlobalChild::SetProfileForUserContextId(userContextId,
+                                                  aData.profile().ref());
+  }
+
   // It is possible we have reached the main thread in the content process
   // before messages sent by `ContentParent::AboutToLoadOrigin` have arrived &
   // been processed.
@@ -357,6 +367,31 @@ nsresult RemoteWorkerChild::ExecWorkerOnMainThread(
   info.mLanguageOverrideLocale = aData.languageOverrideLocale();
   info.mLanguageOverride = aData.languageOverride().Clone();
   info.mTimezoneOverride = aData.timezoneOverride();
+
+  // Fallback for container remote workers whose RemoteWorkerData did not carry
+  // explicit overrides: derive them from the ProfileArgs delivered in aData.
+  if (userContextId != 0 && aData.profile().isSome() &&
+      aData.profile().ref().location().isSome()) {
+    const FingerprintLocationArgs& loc = aData.profile().ref().location().ref();
+    if (info.mLanguageOverride.IsEmpty()) {
+      for (const nsCString& lang : loc.languages()) {
+        info.mLanguageOverride.AppendElement(NS_ConvertUTF8toUTF16(lang));
+      }
+      if (info.mLanguageOverride.IsEmpty() && !loc.language().IsEmpty()) {
+        info.mLanguageOverride.AppendElement(NS_ConvertUTF8toUTF16(loc.language()));
+      }
+    }
+    if (info.mLanguageOverrideLocale.IsEmpty()) {
+      if (!loc.languages().IsEmpty()) {
+        info.mLanguageOverrideLocale = loc.languages()[0];
+      } else if (!loc.language().IsEmpty()) {
+        info.mLanguageOverrideLocale = loc.language();
+      }
+    }
+    if (info.mTimezoneOverride.IsEmpty() && !loc.timezoneStr().IsEmpty()) {
+      info.mTimezoneOverride = NS_ConvertUTF8toUTF16(loc.timezoneStr());
+    }
+  }
   info.mSecureContext = aData.isSecureContext()
                             ? WorkerLoadInfo::eSecureContext
                             : WorkerLoadInfo::eInsecureContext;

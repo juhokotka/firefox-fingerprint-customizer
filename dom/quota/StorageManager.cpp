@@ -498,7 +498,7 @@ nsresult RequestResolver::GetStorageEstimate(nsIVariant* aResult) {
   // detectable by writing a few bytes and re-reading it. Containers are
   // already storage-partitioned, so the real per-origin usage is low-entropy
   // and can be passed through unchanged.
-  if (StaticPrefs::privacy_fingerprint_profileMode()) {
+  if (StaticPrefs::privacy_fingerprint_profileMode() && mUserContextId != 0) {
     ProfileArgs profile;
     if (WindowGlobalChild::GetProfileForUserContextId(mUserContextId,
                                                       &profile) &&

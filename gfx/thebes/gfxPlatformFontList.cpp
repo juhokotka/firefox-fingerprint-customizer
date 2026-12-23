@@ -20,6 +20,7 @@
 #include "mozilla/MemoryReporting.h"
 #include "mozilla/Mutex.h"
 #include "mozilla/Preferences.h"
+#include "mozilla/StaticMutex.h"
 #include "mozilla/StaticPrefs_gfx.h"
 #include "mozilla/StaticPrefs_layout.h"
 #include "mozilla/StaticPrefs_mathml.h"
@@ -57,6 +58,55 @@ using mozilla::intl::Locale;
 using mozilla::intl::LocaleParser;
 using mozilla::intl::LocaleService;
 using mozilla::intl::OSPreferences;
+
+// Profile mode generic font cache, keyed by
+// (userContextId, font visibility level, generic type, pref lang).
+// The regular mLangGroupPrefFonts cache is process-global and not aware of
+// per-container Profile rosters, so using it in Profile mode would let the
+// first container's roster determine generic family resolution for all
+// containers in the process.
+static StaticMutex gProfilePrefFontsMutex;
+using ProfilePrefFontMap =
+    nsTHashMap<nsCStringHashKey,
+               UniquePtr<gfxPlatformFontList::PrefFontList>>;
+static ProfilePrefFontMap* gProfilePrefFonts = nullptr;
+// Cached PrefFontList pointers may still be in use by callers that got them
+// from GetPrefFontsLangGroup (which releases mLock before returning), so
+// invalidated lists are retired instead of freed.
+static nsTArray<UniquePtr<gfxPlatformFontList::PrefFontList>>
+    gRetiredProfilePrefFonts;
+
+static void ClearProfilePrefFontsForUserContext(uint32_t aUserContextId) {
+  StaticMutexAutoLock lock(gProfilePrefFontsMutex);
+  if (!gProfilePrefFonts) {
+    return;
+  }
+  nsAutoCString prefix;
+  prefix.AppendInt(aUserContextId);
+  prefix.Append(':');
+  AutoTArray<nsCString, 8> keys;
+  for (auto iter = gProfilePrefFonts->Iter(); !iter.Done(); iter.Next()) {
+    if (StringBeginsWith(iter.Key(), prefix)) {
+      keys.AppendElement(iter.Key());
+    }
+  }
+  for (const auto& key : keys) {
+    if (auto value = gProfilePrefFonts->Extract(key)) {
+      gRetiredProfilePrefFonts.AppendElement(std::move(*value));
+    }
+  }
+}
+
+static void ClearAllProfilePrefFonts() {
+  StaticMutexAutoLock lock(gProfilePrefFontsMutex);
+  if (!gProfilePrefFonts) {
+    return;
+  }
+  for (auto iter = gProfilePrefFonts->Iter(); !iter.Done(); iter.Next()) {
+    gRetiredProfilePrefFonts.AppendElement(std::move(iter.Data()));
+  }
+  gProfilePrefFonts->Clear();
+}
 
 #define LOG_FONTLIST(args) \
   MOZ_LOG(gfxPlatform::GetLog(eGfxLog_fontlist), LogLevel::Debug, args)
@@ -1350,6 +1400,7 @@ gfxPlatformFontList::CreateSpoofedGenericFamily(
 }
 
 void gfxPlatformFontList::ClearSpoofedFamilies(uint32_t aUserContextId) {
+  ClearProfilePrefFontsForUserContext(aUserContextId);
   nsAutoCString prefix;
   prefix.AppendInt(aUserContextId);
   prefix.Append(':');
@@ -2419,6 +2470,24 @@ void gfxPlatformFontList::MaybeRemoveCmap(gfxCharacterMap* aCharMap,
 static void GetSystemUIFontFamilies(
     FontVisibilityProvider* aFontVisibilityProvider,
     [[maybe_unused]] nsAtom* aLangGroup, nsTArray<nsCString>& aFamilies) {
+  // profileMode: resolve system-ui to the target OS system UI font family so a
+  // container spoofing Windows does not render system-ui with the host macOS
+  // -apple-system (PingFang SC) glyphs.
+  if (StaticPrefs::privacy_fingerprint_profileMode() && aFontVisibilityProvider) {
+    uint32_t uc = aFontVisibilityProvider->GetUserContextId();
+    if (uc != 0) {
+      nsCString platform = gfxTextFingerprint::GetTargetPlatform(uc);
+      gfxFontMetricDatabase::TargetOS targetOS =
+          gfxFontMetricDatabase::PlatformToOS(platform);
+      if (targetOS == gfxFontMetricDatabase::TargetOS::Windows) {
+        *aFamilies.AppendElement() = "Segoe UI"_ns;
+        return;
+      } else if (targetOS == gfxFontMetricDatabase::TargetOS::Linux) {
+        *aFamilies.AppendElement() = "sans-serif"_ns;
+        return;
+      }
+    }
+  }
   // TODO: On macOS, use CTCreateUIFontForLanguage or such thing (though the
   // code below ends up using [NSFont systemFontOfSize: 0.0].
   nsFont systemFont;
@@ -2533,6 +2602,52 @@ gfxPlatformFontList::PrefFontList*
 gfxPlatformFontList::GetPrefFontsLangGroupLocked(
     FontVisibilityProvider* aFontVisibilityProvider,
     StyleGenericFontFamily aGenericType, eFontPrefLang aPrefLang) {
+  // In Profile mode the resolved generic families depend on the calling
+  // context's container font roster, so bypass the process-global,
+  // roster-unaware caches below and use a per-context cache instead.
+  if (StaticPrefs::privacy_fingerprint_profileMode() &&
+      aFontVisibilityProvider) {
+    uint32_t userContextId = aFontVisibilityProvider->GetUserContextId();
+    int32_t visibility =
+        aFontVisibilityProvider
+            ? int32_t(aFontVisibilityProvider->GetFontVisibility())
+            : -1;
+    nsAutoCString key;
+    key.AppendInt(userContextId);
+    key.Append(':');
+    key.AppendInt(visibility);
+    key.Append(':');
+    key.AppendInt(static_cast<int>(aGenericType));
+    key.Append(':');
+    key.AppendInt(static_cast<int>(aPrefLang));
+    nsCString lookupKey(key);
+    {
+      StaticMutexAutoLock lock(gProfilePrefFontsMutex);
+      if (gProfilePrefFonts) {
+        if (auto entry = gProfilePrefFonts->Lookup(lookupKey)) {
+          return entry.Data().get();
+        }
+      }
+    }
+    auto list = MakeUnique<PrefFontList>();
+    if (aGenericType == StyleGenericFontFamily::MozEmoji ||
+        aPrefLang == eFontPrefLang_Emoji) {
+      ResolveEmojiFontNames(aFontVisibilityProvider, list.get());
+    } else {
+      ResolveGenericFontNames(aFontVisibilityProvider, aGenericType, aPrefLang,
+                              list.get());
+    }
+    PrefFontList* raw = list.get();
+    {
+      StaticMutexAutoLock lock(gProfilePrefFontsMutex);
+      if (!gProfilePrefFonts) {
+        gProfilePrefFonts = new ProfilePrefFontMap();
+      }
+      gProfilePrefFonts->InsertOrUpdate(lookupKey, std::move(list));
+    }
+    return raw;
+  }
+
   if (aGenericType == StyleGenericFontFamily::MozEmoji ||
       aPrefLang == eFontPrefLang_Emoji) {
     // Emoji font has no lang
@@ -3147,6 +3262,7 @@ void gfxPlatformFontList::ClearLangGroupPrefFontsLocked() {
     }
   }
   mEmojiPrefFont = nullptr;
+  ClearAllProfilePrefFonts();
 
   // Create a new FontPrefs and replace the existing one.
   mFontPrefs = MakeUnique<FontPrefs>();

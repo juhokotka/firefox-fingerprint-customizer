@@ -404,6 +404,11 @@ class nsRFPService final : public nsIObserver, public nsIRFPService {
   // CSS media-query spoofing, ...) does not leak into profiled tabs.
   static bool IsProfileModeEnabled();
 
+  // Invalidate the cached browsing session key(s) derived from a Profile's
+  // canvas noise seed. Parent process only (session keys live there).
+  void ClearBrowsingSessionKey(const OriginAttributesPattern& aPattern);
+  void ClearBrowsingSessionKey(const OriginAttributes& aOriginAttributes);
+
   static bool IsRFPEnabledFor(
       bool aIsPrivateMode, RFPTarget aTarget,
       const Maybe<RFPTargetSet>& aOverriddenFingerprintingSettings);
@@ -684,8 +689,6 @@ class nsRFPService final : public nsIObserver, public nsIRFPService {
   // Generate the session key if it hasn't been generated.
   nsresult GetBrowsingSessionKey(const OriginAttributes& aOriginAttributes,
                                  nsID& aBrowsingSessionKey);
-  void ClearBrowsingSessionKey(const OriginAttributesPattern& aPattern);
-  void ClearBrowsingSessionKey(const OriginAttributes& aOriginAttributes);
 
   // The keys that represent the browsing session. The lifetime of the key ties
   // to the browsing session. For normal windows, the key is generated when

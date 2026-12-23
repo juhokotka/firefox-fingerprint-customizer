@@ -14,6 +14,7 @@
 #include "Tracing.h"
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/StaticPrefs_media.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/AudioDestinationNodeBinding.h"
 #include "mozilla/dom/BaseAudioContextBinding.h"
 #include "mozilla/dom/BrowsingContext.h"
@@ -23,6 +24,7 @@
 #include "mozilla/dom/Promise.h"
 #include "mozilla/dom/ScriptSettings.h"
 #include "mozilla/dom/WakeLock.h"
+#include "mozilla/dom/WindowGlobalChild.h"
 #include "mozilla/dom/power/PowerManagerService.h"
 #include "mozilla/glean/DomMediaMetrics.h"
 #include "nsContentUtils.h"
@@ -611,6 +613,29 @@ void AudioDestinationNode::FireOfflineCompletionEvent() {
   RefPtr<AudioBuffer> renderedBuffer = engine->CreateAudioBuffer(context);
   if (!renderedBuffer) {
     return;
+  }
+  // profileMode: differentiate OfflineAudioContext waveforms per container using
+  // the container's textSeed. UC0 (uc == 0) and non-profileMode are untouched.
+  if (StaticPrefs::privacy_fingerprint_profileMode()) {
+    nsPIDOMWindowInner* win = context->GetOwnerWindow();
+    BrowsingContext* bc = win ? win->GetBrowsingContext() : nullptr;
+    uint32_t uc = bc ? bc->OriginAttributesRef().mUserContextId : 0;
+    if (uc != 0) {
+      ProfileArgs profile;
+      if (WindowGlobalChild::GetProfileForUserContextId(uc, &profile) &&
+          profile.noise().isSome()) {
+        const nsTArray<uint8_t>& seed = profile.noise().ref().textSeed();
+        uint64_t mix = 0xcbf29ce484222325ULL;
+        for (uint8_t b : seed) {
+          mix ^= uint64_t(b);
+          mix *= 0x100000001b3ULL;
+        }
+        AutoJSAPI jsapi;
+        if (win && win->AsGlobal() && jsapi.Init(win->AsGlobal())) {
+          renderedBuffer->ApplyOfflineFingerprintNoise(jsapi.cx(), mix);
+        }
+      }
+    }
   }
   ResolvePromise(renderedBuffer);
 

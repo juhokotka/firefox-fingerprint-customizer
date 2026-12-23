@@ -33,6 +33,7 @@
 #include "mozilla/StaticPrefs_fission.h"
 #include "mozilla/StaticPrefs_javascript.h"
 #include "mozilla/StaticPrefs_network.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StaticPrefs_security.h"
 #include "mozilla/Telemetry.h"
 #include "mozilla/Tokenizer.h"
@@ -402,9 +403,42 @@ nsresult HttpBaseChannel::Init(nsIURI* aURI, uint32_t aCaps,
     mLoadInfo->GetAssociatedBrowsingContext(getter_AddRefs(browsingContext));
   }
 
-  const nsCString& languageOverride =
-      browsingContext ? browsingContext->Top()->GetLanguageOverride()
-                      : EmptyCString();
+  nsCString languageOverride;
+  uint32_t userContextId = 0;
+  if (browsingContext) {
+    languageOverride = browsingContext->Top()->GetLanguageOverride();
+    userContextId =
+        browsingContext->Top()->OriginAttributesRef().mUserContextId;
+  }
+  if (languageOverride.IsEmpty()) {
+    if (userContextId == 0) {
+      userContextId = mLoadInfo->GetOriginAttributes().mUserContextId;
+    }
+    // Fallback for container requests whose BC override hasn't landed yet
+    // (lazily restored tabs), and for BC-less requests (worker/service-worker
+    // fetch): derive Accept-Language from the Profile cache.
+    if (userContextId != 0 &&
+        StaticPrefs::privacy_fingerprint_profileMode()) {
+      dom::ProfileArgs profile;
+      bool found = false;
+      if (XRE_IsParentProcess()) {
+        found = dom::WindowGlobalParent::GetCachedProfile(userContextId,
+                                                           &profile);
+      } else {
+        found = dom::WindowGlobalChild::GetProfileForUserContextId(
+            userContextId, &profile);
+      }
+      if (found && profile.location().isSome()) {
+        const auto& languages = profile.location().ref().languages();
+        for (const auto& lang : languages) {
+          if (!languageOverride.IsEmpty()) {
+            languageOverride.Append(',');
+          }
+          languageOverride.Append(lang);
+        }
+      }
+    }
+  }
 
   rv = gHttpHandler->AddStandardRequestHeaders(
       &mRequestHead, aURI, isHTTPS, contentPolicyType,
@@ -539,18 +573,23 @@ NS_IMETHODIMP
 HttpBaseChannel::SetDocshellUserAgentOverride() {
   RefPtr<dom::BrowsingContext> bc;
   MOZ_ALWAYS_SUCCEEDS(mLoadInfo->GetBrowsingContext(getter_AddRefs(bc)));
-  if (!bc) {
-    return NS_OK;
-  }
 
   nsAutoCString customUserAgent;
-  bc->GetCustomUserAgent(customUserAgent);
+  uint32_t userContextId = 0;
+  if (bc) {
+    bc->GetCustomUserAgent(customUserAgent);
+    userContextId = bc->OriginAttributesRef().mUserContextId;
+  }
 
   // Fallback: if the BrowsingContext override hasn't been synced yet
-  // (e.g., timing race in e10s), try the profile cache.
+  // (e.g., timing race in e10s, or BC-less worker/service-worker requests),
+  // try the profile cache. UC0 tabs are stock Firefox and never use a Profile.
   if (customUserAgent.IsEmpty() || customUserAgent.IsVoid()) {
-    uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-    if (userContextId != 0) {
+    if (userContextId == 0) {
+      userContextId = mLoadInfo->GetOriginAttributes().mUserContextId;
+    }
+    if (userContextId != 0 &&
+        StaticPrefs::privacy_fingerprint_profileMode()) {
       dom::ProfileArgs profile;
       bool found = false;
       if (XRE_IsParentProcess()) {

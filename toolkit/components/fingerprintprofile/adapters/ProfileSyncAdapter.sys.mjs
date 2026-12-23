@@ -24,6 +24,10 @@ export const ProfileSyncAdapter = {
    *   WindowGlobalParent::Init() replays to future windows).
    */
   syncProfileToContentProcesses(userContextId, profileDict) {
+    // UC0 (non-container) tabs are stock Firefox; never inject a Profile.
+    if (userContextId === 0) {
+      return false;
+    }
     let pushed = false;
     for (let win of Services.wm.getEnumerator("navigator:browser")) {
       let gBrowser = win.gBrowser;
@@ -40,9 +44,15 @@ export const ProfileSyncAdapter = {
           continue;
         }
 
-        // Push ProfileArgs to content process via PWindowGlobal.
-        let wgp = bc.currentWindowGlobal;
-        if (wgp) {
+        // Push ProfileArgs to every WindowGlobal in this tab's subtree, not
+        // just the top-level document: cross-origin iframes may live in other
+        // content processes with their own process-wide ProfileCache entry,
+        // and those would otherwise keep a stale Profile after a reroll.
+        for (let ctx of bc.getAllBrowsingContextsInSubtree()) {
+          let wgp = ctx.currentWindowGlobal;
+          if (!wgp) {
+            continue;
+          }
           try {
             wgp.updateProfile(profileDict);
             pushed = true;
@@ -56,10 +66,23 @@ export const ProfileSyncAdapter = {
         // Set BrowsingContext override fields on the top-level BC.
         if (profileDict) {
           this._applyBrowsingContextOverrides(bc, profileDict);
+        } else {
+          // Clearing the Profile must also clear the BC-level UA/locale
+          // overrides; otherwise an existing tab keeps the old identity even
+          // though its ProfileArgs cache was removed.
+          this._clearBrowsingContextOverrides(bc);
         }
       }
     }
     return pushed;
+  },
+
+  /**
+   * Public entry point for applying BC overrides when a new WindowGlobal (for
+   * example a lazily restored session tab) appears for a container.
+   */
+  applyBrowsingContextOverrides(bc, profileDict) {
+    this._applyBrowsingContextOverrides(bc, profileDict);
   },
 
   /**
@@ -80,43 +103,62 @@ export const ProfileSyncAdapter = {
     // WebIDL exposes these as attributes (not setXxx() methods):
     //   languageOverride, timezoneOverride, customUserAgent,
     //   customPlatform, customOscpu
+    // Always assign each override, writing "" when the Profile field is empty:
+    // clearing a field in the editor must clear the existing BC override too,
+    // otherwise the old identity persists on already-open tabs.
     if (location) {
-      if (location.languages?.length) {
-        try {
-          top.languageOverride = location.languages.join(",");
-        } catch (e) {
-          Cu.reportError(`ProfileSyncAdapter: languageOverride failed: ${e}`);
-        }
+      try {
+        top.languageOverride = location.languages?.length
+          ? location.languages.join(",")
+          : "";
+      } catch (e) {
+        Cu.reportError(`ProfileSyncAdapter: languageOverride failed: ${e}`);
       }
-      if (location.timezone) {
-        try {
-          top.timezoneOverride = location.timezone;
-        } catch (e) {
-          Cu.reportError(`ProfileSyncAdapter: timezoneOverride failed: ${e}`);
-        }
+      try {
+        top.timezoneOverride = location.timezone || "";
+      } catch (e) {
+        Cu.reportError(`ProfileSyncAdapter: timezoneOverride failed: ${e}`);
       }
     }
     if (device) {
-      if (device.userAgent) {
-        try {
-          top.customUserAgent = device.userAgent;
-        } catch (e) {
-          Cu.reportError(`ProfileSyncAdapter: customUserAgent failed: ${e}`);
-        }
+      try {
+        top.customUserAgent = device.userAgent || "";
+      } catch (e) {
+        Cu.reportError(`ProfileSyncAdapter: customUserAgent failed: ${e}`);
       }
-      if (device.platform) {
-        try {
-          top.customPlatform = device.platform;
-        } catch (e) {
-          Cu.reportError(`ProfileSyncAdapter: customPlatform failed: ${e}`);
-        }
+      try {
+        top.customPlatform = device.platform || "";
+      } catch (e) {
+        Cu.reportError(`ProfileSyncAdapter: customPlatform failed: ${e}`);
       }
-      if (device.oscpu) {
-        try {
-          top.customOscpu = device.oscpu;
-        } catch (e) {
-          Cu.reportError(`ProfileSyncAdapter: customOscpu failed: ${e}`);
-        }
+      try {
+        top.customOscpu = device.oscpu || "";
+      } catch (e) {
+        Cu.reportError(`ProfileSyncAdapter: customOscpu failed: ${e}`);
+      }
+    }
+  },
+  /**
+   * Clear language, timezone, UA, platform, and oscpu overrides on the
+   * top-level BrowsingContext. Empty values are the "no override" state and
+   * reset the JS realm locale/timezone as well.
+   */
+  _clearBrowsingContextOverrides(bc) {
+    let top = bc.top;
+    let cleared = [
+      ["languageOverride", ""],
+      ["timezoneOverride", ""],
+      ["customUserAgent", ""],
+      ["customPlatform", ""],
+      ["customOscpu", ""],
+    ];
+    for (let [field, value] of cleared) {
+      try {
+        top[field] = value;
+      } catch (e) {
+        Cu.reportError(
+          `ProfileSyncAdapter: clearing ${field} failed: ${e}`
+        );
       }
     }
   },

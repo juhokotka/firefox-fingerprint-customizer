@@ -91,6 +91,7 @@
 #include "mozilla/dom/WorkerScope.h"
 #include "mozilla/dom/WorkerStatus.h"
 #include "mozilla/dom/WindowGlobalChild.h"
+#include "mozilla/dom/WindowGlobalTypes.h"
 #include "mozilla/dom/nsCSPContext.h"
 #include "mozilla/dom/nsCSPUtils.h"
 #include "mozilla/extensions/ExtensionBrowser.h"  // extensions::Create{AndDispatchInitWorkerContext,WorkerLoaded,WorkerDestroyed}Runnable
@@ -118,6 +119,7 @@
 #include "nsPrintfCString.h"
 #include "nsProxyRelease.h"
 #include "nsQueryObject.h"
+#include "FingerprintProfileMode.h"
 #include "nsRFPService.h"
 #include "nsSandboxFlags.h"
 #include "nsThreadManager.h"
@@ -2982,6 +2984,43 @@ WorkerPrivate::WorkerPrivate(
     {
       JS::RealmOptions& chromeRealmOptions = mJSSettings.chromeRealmOptions;
       JS::RealmOptions& contentRealmOptions = mJSSettings.contentRealmOptions;
+
+      // Profile-mode safety net: ensure realm locale/timezone overrides are set
+      // for container workers even when creation data omitted them.
+      uint32_t ucId = mLoadInfo.mOriginAttributes.mUserContextId;
+      if (ucId != 0 && StaticPrefs::privacy_fingerprint_profileMode() &&
+          (mLoadInfo.mTimezoneOverride.IsEmpty() ||
+           mLoadInfo.mLanguageOverride.IsEmpty() ||
+           mLoadInfo.mLanguageOverrideLocale.IsEmpty())) {
+        ProfileArgs profile;
+        if (WindowGlobalChild::GetProfileForUserContextId(ucId, &profile) &&
+            profile.location().isSome()) {
+          const FingerprintLocationArgs& loc = profile.location().ref();
+          if (mLoadInfo.mTimezoneOverride.IsEmpty() &&
+              !loc.timezoneStr().IsEmpty()) {
+            mLoadInfo.mTimezoneOverride =
+                NS_ConvertUTF8toUTF16(loc.timezoneStr());
+          }
+          if (mLoadInfo.mLanguageOverride.IsEmpty()) {
+            for (const nsCString& lang : loc.languages()) {
+              mLoadInfo.mLanguageOverride.AppendElement(
+                  NS_ConvertUTF8toUTF16(lang));
+            }
+            if (mLoadInfo.mLanguageOverride.IsEmpty() &&
+                !loc.language().IsEmpty()) {
+              mLoadInfo.mLanguageOverride.AppendElement(
+                  NS_ConvertUTF8toUTF16(loc.language()));
+            }
+          }
+          if (mLoadInfo.mLanguageOverrideLocale.IsEmpty()) {
+            if (!loc.languages().IsEmpty()) {
+              mLoadInfo.mLanguageOverrideLocale = loc.languages()[0];
+            } else if (!loc.language().IsEmpty()) {
+              mLoadInfo.mLanguageOverrideLocale = loc.language();
+            }
+          }
+        }
+      }
 
       const nsCString& languageOverride = mLoadInfo.mLanguageOverrideLocale;
       const nsAString& timezoneOverride = mLoadInfo.mTimezoneOverride;
@@ -6822,10 +6861,20 @@ PerformanceStorage* WorkerPrivate::GetPerformanceStorage() {
 }
 
 bool WorkerPrivate::ShouldResistFingerprinting(RFPTarget aTarget) const {
+  bool isPrivate = mLoadInfo.mOriginAttributes.IsPrivateBrowsing();
+  if (IsProfileProtectionDisabledForUserContext(
+          isPrivate, mLoadInfo.mOriginAttributes.mUserContextId)) {
+    return false;
+  }
+  if (nsRFPService::IsProfileModeEnabled() &&
+      !nsRFPService::IsRFPPrefEnabled(isPrivate)) {
+    // Profile whitelist is independent of the precomputed RFP cache flag.
+    return nsRFPService::IsRFPEnabledFor(
+        isPrivate, aTarget, mLoadInfo.mOverriddenFingerprintingSettings);
+  }
   return mLoadInfo.mShouldResistFingerprinting &&
          nsRFPService::IsRFPEnabledFor(
-             mLoadInfo.mOriginAttributes.IsPrivateBrowsing(), aTarget,
-             mLoadInfo.mOverriddenFingerprintingSettings);
+             isPrivate, aTarget, mLoadInfo.mOverriddenFingerprintingSettings);
 }
 
 void WorkerPrivate::SetRemoteWorkerController(RemoteWorkerChild* aController) {

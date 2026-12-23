@@ -1059,6 +1059,10 @@ class CanvasRenderingContext2D : public nsICanvasRenderingContextInternal,
  public:
   gfxFontGroup* GetCurrentFontStyle();
 
+  // Container identity for per-container text-metric spoofing. Works for both
+  // a document-backed <canvas> and an OffscreenCanvas (main thread or worker).
+  uint32_t GetUserContextId() const;
+
  protected:
   enum class TextDrawOperation : uint8_t { FILL, STROKE, MEASURE };
 

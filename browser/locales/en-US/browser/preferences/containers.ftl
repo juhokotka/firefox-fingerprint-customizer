@@ -90,7 +90,6 @@ fingerprint-editor-language = Language
 fingerprint-editor-languages = Languages (comma-separated)
 
 fingerprint-editor-canvas-seed = Canvas Seed (hex)
-fingerprint-editor-webgl-seed = WebGL Seed (hex)
 fingerprint-editor-text-seed = Text Seed (hex)
 
 fingerprint-editor-geolocation = Geolocation

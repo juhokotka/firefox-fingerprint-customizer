@@ -36,6 +36,7 @@ SPHINX_TREES["resistfingerprinting"] = "docs"
 FINAL_LIBRARY = "xul"
 
 EXPORTS += [
+    "FingerprintProfileMode.h",
     "FontVisibilityProvider.h",
     "nsRFPService.h",
     "nsRFPTargetSetIDL.h",

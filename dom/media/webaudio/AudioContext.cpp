@@ -43,6 +43,7 @@
 #include "mozilla/Preferences.h"
 #include "mozilla/RefPtr.h"
 #include "mozilla/StaticPrefs_media.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/AnalyserNode.h"
 #include "mozilla/dom/AnalyserNodeBinding.h"
 #include "mozilla/dom/AudioBufferSourceNodeBinding.h"
@@ -152,11 +153,12 @@ static float GetSampleRateForAudioContext(bool aIsOffline, float aSampleRate,
     return aSampleRate;
   }
   // profileMode: return Profile's device.audioSampleRate if available.
-  if (aShouldResistFingerprinting && aWindow) {
+  if (aShouldResistFingerprinting && aWindow &&
+      StaticPrefs::privacy_fingerprint_profileMode()) {
     BrowsingContext* bc = aWindow->GetBrowsingContext();
     if (bc) {
       uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-      {
+      if (userContextId != 0) {
         ProfileArgs profile;
         if (WindowGlobalChild::GetProfileForUserContextId(userContextId,
                                                           &profile) &&

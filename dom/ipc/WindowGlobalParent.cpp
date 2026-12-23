@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "gfxTextFingerprint.h"
+#include "nsRFPService.h"
 #ifdef ACCESSIBILITY
 #  include "mozilla/a11y/DocAccessibleParent.h"
 #  include "mozilla/a11y/Platform.h"
@@ -25,6 +26,7 @@
 #include "mozilla/ContentBlockingAllowList.h"
 #include "mozilla/EnumeratedRange.h"
 #include "mozilla/IdentityCredentialRequestManager.h"
+#include "mozilla/OriginAttributes.h"
 #include "mozilla/ScopeExit.h"
 #include "mozilla/ServoCSSParser.h"
 #include "mozilla/ServoStyleSet.h"
@@ -2762,7 +2764,6 @@ FingerprintLocationArgs ConvertLocationDict(
 FingerprintNoiseArgs ConvertNoiseDict(const FingerprintNoiseDict& aDict) {
   FingerprintNoiseArgs args;
   args.canvasSeed() = aDict.mCanvasSeed;
-  args.webglSeed() = aDict.mWebglSeed;
   args.textSeed() = aDict.mTextSeed;
   return args;
 }
@@ -2859,10 +2860,23 @@ void WindowGlobalParent::UpdateProfile(
   }
 
   uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
+  if (userContextId == 0) {
+    // UC0 (non-container) tabs are stock Firefox and never use a Profile.
+    return;
+  }
 
   // An empty profile (all defaults) clears the container's Profile.
   if (aProfile.mDevice.mName.IsEmpty()) {
     RemoveCachedProfile(userContextId);
+    // Drop the canvas/WebGL browsing session key derived from the old noise
+    // seed so a later profile with a new seed is not shadowed by the cache.
+    {
+      OriginAttributesPattern pattern;
+      pattern.mUserContextId.Construct(userContextId);
+      if (RefPtr<nsRFPService> rfp = nsRFPService::GetOrCreate()) {
+        rfp->ClearBrowsingSessionKey(pattern);
+      }
+    }
     if (CanSend()) {
       (void)SendUpdateProfile(Maybe<ProfileArgs>(), false);
     }
@@ -2874,6 +2888,17 @@ void WindowGlobalParent::UpdateProfile(
 
   // Cache parent-side so new WindowGlobals in this container also get it.
   CacheProfile(userContextId, profileArgs);
+
+  // The noise seed may have changed (rerollNoise); invalidate the cached
+  // browsing session key so canvas/WebGL noise is re-derived from the new
+  // Profile immediately instead of on the next restart.
+  {
+    OriginAttributesPattern pattern;
+    pattern.mUserContextId.Construct(userContextId);
+    if (RefPtr<nsRFPService> rfp = nsRFPService::GetOrCreate()) {
+      rfp->ClearBrowsingSessionKey(pattern);
+    }
+  }
 
   // Push to the content process.
   if (CanSend()) {

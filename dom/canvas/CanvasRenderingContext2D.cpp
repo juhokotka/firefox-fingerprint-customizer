@@ -52,6 +52,7 @@
 #include "mozilla/ServoStyleSet.h"
 #include "mozilla/StaticPrefs_browser.h"
 #include "mozilla/StaticPrefs_gfx.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/TimeStamp.h"
 #include "mozilla/UniquePtr.h"
 #include "mozilla/dom/CanvasGradient.h"
@@ -4427,6 +4428,9 @@ bool CanvasRenderingContext2D::SetFontInternal(const nsACString& aFont,
 
   gfxFontGroup* newFontGroup = metrics->GetThebesFontGroup();
   CurrentState().fontGroup = newFontGroup;
+  if (CurrentState().fontGroup) {
+    CurrentState().fontGroup->SetUserContextId(GetUserContextId());
+  }
   NS_ASSERTION(CurrentState().fontGroup, "Could not get font group");
   CurrentState().specifiedFont = aFont;
   CurrentState().resolvedFont = data.mUsedFont;
@@ -4680,6 +4684,9 @@ bool CanvasRenderingContext2D::SetFontInternalDisconnected(
         fontFaceSetImpl,  // aUserFontSet
         1.0,              // aDevToCssSize
         StyleFontVariantEmoji::Normal);
+    if (state.fontGroup) {
+      state.fontGroup->SetUserContextId(GetUserContextId());
+    }
     state.specifiedFont = aFont;
     state.resolvedFont = newFont;
     state.fontFont = nsFont(StyleFontFamily{list, false, false},
@@ -5192,13 +5199,8 @@ UniquePtr<TextMetrics> CanvasRenderingContext2D::DrawOrMeasureText(
   RefPtr<Document> document = presShell ? presShell->GetDocument() : nullptr;
 
   // Propagate container identity for per-container text-metric perturbation.
-  if (document) {
-    dom::BrowsingContext* bc = document->GetBrowsingContext();
-    if (bc) {
-      currentFontStyle->SetUserContextId(
-          bc->OriginAttributesRef().mUserContextId);
-    }
-  }
+  // Also covers OffscreenCanvas contexts, which have no document/PresShell.
+  currentFontStyle->SetUserContextId(GetUserContextId());
 
   // replace all the whitespace characters with U+0020 SPACE
   nsAutoString textToDraw(aText);
@@ -5358,9 +5360,12 @@ UniquePtr<TextMetrics> CanvasRenderingContext2D::DrawOrMeasureText(
   // metric database, covering fontBoundingBoxAscent/Descent,
   // emHeightAscent/Descent, and baseline anchoring in TextMetrics.
   uint32_t userContextId = processor.mFontgrp->GetUserContextId();
-  if (userContextId != 0) {
+  {
     nsCString fontFamily = font->GetFontEntry()->FamilyName();
-    nsCString entryName = font->GetFontEntry()->Name();
+    nsCString entryName = font->GetFontEntry()->OriginalLocalName();
+    if (entryName.IsEmpty()) {
+      entryName = font->GetFontEntry()->Name();
+    }
     float fontSize = font->GetAdjustedSize();
     gfxTextFingerprint::VerticalMetrics spoofed;
     if (gfxTextFingerprint::GetSpoofedVerticalMetrics(
@@ -5622,6 +5627,7 @@ gfxFontGroup* CanvasRenderingContext2D::GetCurrentFontStyle() {
       fontGroup = nullptr;
     }
     if (fontGroup) {
+      fontGroup->SetUserContextId(GetUserContextId());
       return fontGroup;
     }
   }
@@ -5676,7 +5682,24 @@ gfxFontGroup* CanvasRenderingContext2D::GetCurrentFontStyle() {
     }
   }
 
+  if (CurrentState().fontGroup) {
+    CurrentState().fontGroup->SetUserContextId(GetUserContextId());
+  }
   return CurrentState().fontGroup;
+}
+
+uint32_t CanvasRenderingContext2D::GetUserContextId() const {
+  if (mOffscreenCanvas) {
+    return mOffscreenCanvas->GetUserContextId();
+  }
+  if (mCanvasElement) {
+    if (dom::Document* doc = mCanvasElement->OwnerDoc()) {
+      if (dom::BrowsingContext* bc = doc->GetBrowsingContext()) {
+        return bc->OriginAttributesRef().mUserContextId;
+      }
+    }
+  }
+  return 0;
 }
 
 //
@@ -6936,6 +6959,41 @@ nsresult CanvasRenderingContext2D::GetImageDataArray(
       // pre-generate the randomness required for GeneratePlaceholderCanvasData.
       randomData = TryToGenerateRandomDataForPlaceholderCanvasData();
     } else if (extractionBehavior == CanvasUtils::ImageExtraction::Randomize) {
+      // profileMode: run RandomizePixels on an independent packed BGRA buffer
+      // (identical to GetImageBuffer's input) and then convert to RGBA. Hashing
+      // rawData.mData directly would mix row-stride padding bytes into the noise
+      // key and make getImageData diverge from toDataURL/toBlob roundtrips.
+      if (StaticPrefs::privacy_fingerprint_profileMode()) {
+        UniquePtr<uint8_t[]> packed = SurfaceToPackedBGRA(readback);
+        if (!packed) {
+          return NS_ERROR_OUT_OF_MEMORY;
+        }
+        nsRFPService::RandomizePixels(
+            GetCookieJarSettings(), PrincipalOrNull(), packed.get(), size.width,
+            size.height, size.width * size.height * 4,
+            SurfaceFormat::A8R8G8B8_UINT32);
+        readback->Unmap();
+
+        JS::AutoCheckCannotGC nogc;
+        bool isShared;
+        uint8_t* dstData = JS_GetUint8ClampedArrayData(darray, &isShared, nogc);
+        uint32_t packedStride = size.width * 4;
+        uint8_t* srcP =
+            packed.get() + srcReadRect.y * packedStride + srcReadRect.x * 4;
+        uint8_t* dstP =
+            dstData + dstWriteRect.y * (aWidth * 4) + dstWriteRect.x * 4;
+        if (mOpaque) {
+          SwizzleData(srcP, packedStride, SurfaceFormat::X8R8G8B8_UINT32, dstP,
+                      aWidth * 4, SurfaceFormat::R8G8B8A8, dstWriteRect.Size());
+        } else {
+          UnpremultiplyData(srcP, packedStride, SurfaceFormat::A8R8G8B8_UINT32,
+                            dstP, aWidth * 4, SurfaceFormat::R8G8B8A8,
+                            dstWriteRect.Size());
+        }
+        *aRetval = darray;
+        return NS_OK;
+      }
+
       // Apply the random noises if canvan randomization is enabled. We don't
       // need to calculate random noises if we are going to use the place
       // holder.

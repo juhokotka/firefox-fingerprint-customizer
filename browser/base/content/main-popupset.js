@@ -556,6 +556,7 @@ document.addEventListener(
     });
     privacyModeToggle.addEventListener("command", () => {
       let enabled = privacyModeToggle.checked;
+      Services.prefs.setBoolPref("privacy.browser.containerMode", enabled);
       Services.prefs.setBoolPref("privacy.fingerprint.profileMode", enabled);
       Services.prefs.setBoolPref("privacy.userContext.enabled", enabled);
       // Toggle the File menu "New Container Tab" item visibility.

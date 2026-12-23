@@ -6,6 +6,7 @@
 
 #include "AutoplayPolicy.h"
 #include "mozilla/Logging.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/Element.h"
 #include "mozilla/dom/SpeechSynthesisBinding.h"
@@ -239,6 +240,119 @@ void SpeechSynthesis::GetVoices(
   uint32_t voiceCount = 0;
   nsCOMPtr<nsPIDOMWindowInner> window = GetOwnerWindow();
   nsCOMPtr<nsIDocShell> docShell = window ? window->GetDocShell() : nullptr;
+
+  // profileMode: never expose host-OS speech voices (e.g. 50+ Apple voices) inside
+  // a container spoofing Windows or Linux. Return a deterministic target-OS voice
+  // list matching the container's OS and language preferences; UC0 stays untouched.
+  if (StaticPrefs::privacy_fingerprint_profileMode() && window) {
+    BrowsingContext* bc = window->GetBrowsingContext();
+    uint32_t uc = bc ? bc->OriginAttributesRef().mUserContextId : 0;
+    if (uc != 0) {
+      ProfileArgs profile;
+      if (WindowGlobalChild::GetProfileForUserContextId(uc, &profile) &&
+          profile.device().isSome()) {
+        nsCString platform = profile.device().ref().platform();
+        bool isWindows = platform.Find("Win") != kNotFound;
+        bool isLinux =
+            !isWindows && platform.Find("Linux") != kNotFound &&
+            platform.Find("Android") == kNotFound;
+        if (isWindows || isLinux) {
+          if (isLinux) {
+            // Minimal Linux systems without speech-dispatcher expose no voices.
+            return;
+          }
+          // Windows target: synthesize standard Microsoft SAPI voices.
+          struct VoiceSpec {
+            const char* name;
+            const char* lang;
+          };
+          // Ordered pool keyed by language prefix.
+          struct LangVoicePool {
+            const char* prefix;
+            VoiceSpec voices[2];
+          };
+          static const LangVoicePool kPools[] = {
+              {"en", {{"Microsoft David", "en-US"}, {"Microsoft Zira", "en-US"}}},
+              {"fr", {{"Microsoft Hortense", "fr-FR"}, {"Microsoft Julie", "fr-FR"}}},
+              {"de", {{"Microsoft Katja", "de-DE"}, {"Microsoft Stefan", "de-DE"}}},
+              {"zh", {{"Microsoft Huihui", "zh-CN"}, {"Microsoft Yaoyao", "zh-CN"}}},
+              {"ja", {{"Microsoft Ayumi", "ja-JP"}, {"Microsoft Ichiro", "ja-JP"}}},
+              {"es", {{"Microsoft Helena", "es-ES"}, {"Microsoft Laura", "es-ES"}}},
+              {"it", {{"Microsoft Elsa", "it-IT"}, {"Microsoft Stefano", "it-IT"}}},
+              {"ru", {{"Microsoft Irina", "ru-RU"}, {"Microsoft Pavel", "ru-RU"}}},
+              {"ko", {{"Microsoft Heami", "ko-KR"}, {"Microsoft Heami", "ko-KR"}}},
+              {"pt", {{"Microsoft Maria", "pt-BR"}, {"Microsoft Daniel", "pt-BR"}}},
+              {"nl", {{"Microsoft Hilde", "nl-NL"}, {"Microsoft Frank", "nl-NL"}}},
+              {"pl", {{"Microsoft Paulina", "pl-PL"}, {"Microsoft Adam", "pl-PL"}}},
+              {"tr", {{"Microsoft Emel", "tr-TR"}, {"Microsoft Tolga", "tr-TR"}}},
+              {"ar", {{"Microsoft Naayf", "ar-SA"}, {"Microsoft Hedda", "ar-SA"}}},
+              {"hi", {{"Microsoft Heera", "hi-IN"}, {"Microsoft Kalpana", "hi-IN"}}},
+          };
+
+          nsTArray<nsCString> orderedLangs;
+          if (profile.location().isSome() &&
+              !profile.location().ref().languages().IsEmpty()) {
+            for (const nsCString& l :
+                 profile.location().ref().languages()) {
+              nsCString lower(l);
+              ToLowerCase(lower);
+              orderedLangs.AppendElement(lower);
+            }
+          }
+          orderedLangs.AppendElement("en-us");  // Windows always has English SAPI voices.
+
+          nsISupports* vp = NS_ISUPPORTS_CAST(nsIObserver*, this);
+          nsTArray<RefPtr<SpeechSynthesisVoice>> built;
+          for (const nsCString& langTag : orderedLangs) {
+            nsCString langPrefix(langTag);
+            int32_t dashIdx = langPrefix.FindChar('-');
+            if (dashIdx > 0) {
+              langPrefix.Truncate(dashIdx);
+            }
+            for (const auto& pool : kPools) {
+              if (langPrefix.EqualsASCII(pool.prefix)) {
+                for (const auto& vs : pool.voices) {
+                  nsAutoString uri = NS_ConvertUTF8toUTF16(vs.name);
+                  uri.AppendLiteral(" (");
+                  uri.Append(NS_ConvertUTF8toUTF16(vs.lang));
+                  uri.AppendLiteral(")");
+                  SpeechSynthesisVoice* voice = mVoiceCache.GetWeak(uri);
+                  if (!voice) {
+                    voice = new SpeechSynthesisVoice(vp, uri);
+                  }
+                  voice->InitSynthetic(NS_ConvertUTF8toUTF16(vs.name),
+                                       NS_ConvertUTF8toUTF16(vs.lang), true,
+                                       built.Length() == 0);
+                  mVoiceCache.InsertOrUpdate(uri, RefPtr{voice});
+                  // Deduplicate by voiceURI in output.
+                  bool dup = false;
+                  for (const auto& existing : built) {
+                    nsAutoString existingUri;
+                    existing->GetVoiceURI(existingUri);
+                    if (existingUri.Equals(uri)) {
+                      dup = true;
+                      break;
+                    }
+                  }
+                  if (!dup) {
+                    built.AppendElement(voice);
+                  }
+                }
+                break;
+              }
+            }
+            if (built.Length() >= 8) {
+              break;
+            }
+          }
+          for (auto& v : built) {
+            aResult.AppendElement(v);
+          }
+          return;
+        }
+      }
+    }
+  }
 
   if (nsContentUtils::ShouldResistFingerprinting(docShell,
                                                  RFPTarget::SpeechSynthesis)) {

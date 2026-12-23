@@ -283,7 +283,8 @@ void Navigator::GetUserAgent(nsACString& aUserAgent, CallerType aCallerType,
     // Fallback: if the BrowsingContext override hasn't been synced yet,
     // try the profile cache (content process side).
     uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-    if (userContextId != 0) {
+    if (userContextId != 0 &&
+        StaticPrefs::privacy_fingerprint_profileMode()) {
       ProfileArgs profile;
       if (WindowGlobalChild::GetProfileForUserContextId(userContextId,
                                                         &profile) &&
@@ -333,8 +334,9 @@ void Navigator::GetAppVersion(nsAString& aAppVersion, CallerType aCallerType,
   if (mWindow) {
     nsIDocShell* docshell = mWindow->GetDocShell();
     if (docshell) {
+      BrowsingContext* bc = docshell->GetBrowsingContext();
       nsAutoCString ua8;
-      docshell->GetBrowsingContext()->GetCustomUserAgent(ua8);
+      bc->GetCustomUserAgent(ua8);
       if (!ua8.IsEmpty()) {
         aAppVersion.AssignLiteral("5.0 (");
         if (ua8.Find("Macintosh") != kNotFound) {
@@ -348,6 +350,24 @@ void Navigator::GetAppVersion(nsAString& aAppVersion, CallerType aCallerType,
         }
         aAppVersion.Append(char16_t(')'));
         return;
+      }
+
+      // Fallback for container tabs whose BC override hasn't arrived yet
+      // (e.g. lazily restored tabs): use the Profile's appVersion so it stays
+      // consistent with navigator.userAgent instead of RFP/host values.
+      uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
+        ProfileArgs profile;
+        if (WindowGlobalChild::GetProfileForUserContextId(userContextId,
+                                                          &profile) &&
+            profile.device().isSome()) {
+          const auto& appVersion = profile.device().ref().appVersion();
+          if (!appVersion.IsEmpty()) {
+            aAppVersion = NS_ConvertUTF8toUTF16(appVersion);
+            return;
+          }
+        }
       }
     }
   }
@@ -455,6 +475,31 @@ void Navigator::GetLanguages(nsTArray<nsString>& aLanguages) {
 
       return;
     }
+
+    // Fallback for container tabs before BC override sync: derive from the
+    // Profile's location languages so navigator.languages does not leak host
+    // locale on newly created / lazily restored tabs.
+    uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
+    if (userContextId != 0 &&
+        StaticPrefs::privacy_fingerprint_profileMode()) {
+      ProfileArgs profile;
+      if (WindowGlobalChild::GetProfileForUserContextId(userContextId,
+                                                        &profile) &&
+          profile.location().isSome()) {
+        const auto& languages = profile.location().ref().languages();
+        if (!languages.IsEmpty()) {
+          nsAutoCString override;
+          for (const auto& lang : languages) {
+            if (!override.IsEmpty()) {
+              override.Append(',');
+            }
+            override.Append(lang);
+          }
+          GetAcceptLanguages(aLanguages, &override);
+          return;
+        }
+      }
+    }
   }
 
   GetAcceptLanguages(aLanguages, nullptr);
@@ -482,7 +527,8 @@ void Navigator::GetPlatform(nsAString& aPlatform, CallerType aCallerType,
       // yet, use the profile cache (content process side) so navigator.platform
       // matches the spoofed OS instead of leaking the host OS.
       uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-      if (userContextId != 0) {
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
         ProfileArgs profile;
         if (WindowGlobalChild::GetProfileForUserContextId(
                 userContextId, &profile) &&
@@ -524,7 +570,8 @@ void Navigator::GetOscpu(nsAString& aOSCPU, CallerType aCallerType,
       // use the profile cache so navigator.oscpu matches the spoofed OS
       // instead of leaking the host OS.
       uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-      if (userContextId != 0) {
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
         ProfileArgs profile;
         if (WindowGlobalChild::GetProfileForUserContextId(
                 userContextId, &profile) &&

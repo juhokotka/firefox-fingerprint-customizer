@@ -125,6 +125,8 @@ class gfxFontMetricDatabase {
 
   static nsTHashMap<nsCStringHashKey, FontData>& GetFontMap(TargetOS aOS);
   static void LoadOSData(TargetOS aOS, const char* aFilename);
+  // Requires gDatabaseMutex to be held.
+  static void EnsureLoadedLocked();
 };
 
 }  // namespace gfx

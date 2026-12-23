@@ -558,8 +558,18 @@ void InitGlobalObjectOptions(JS::RealmOptions& aOptions,
     nsCString locale = nsRFPService::GetSpoofedJSLocale();
     aOptions.behaviors().setLocaleOverride(locale.get());
   } else if (!aLanguageOverride.IsEmpty()) {
-    aOptions.behaviors().setLocaleOverride(
-        PromiseFlatCString(aLanguageOverride).get());
+    // languageOverride may hold a comma-separated list (e.g. "fr-FR,fr,en-US,en").
+    // ICU/Realm locale override expects a single language tag, not a list.
+    nsCString localeTag(aLanguageOverride);
+    int32_t commaIdx = localeTag.FindChar(',');
+    if (commaIdx >= 0) {
+      localeTag.Truncate(commaIdx);
+    }
+    localeTag.Trim(" \t");
+    if (!localeTag.IsEmpty()) {
+      aOptions.behaviors().setLocaleOverride(
+          PromiseFlatCString(localeTag).get());
+    }
   }
 }
 

@@ -10,6 +10,8 @@
 
 #include "gfxContext.h"          // for gfxContext
 #include "gfxFontConstants.h"    // for NS_FONT_{SUB,SUPER}SCRIPT_OFFSET_RATIO
+#include "gfxFontEntry.h"
+#include "gfxTextFingerprint.h"
 #include "gfxPlatform.h"         // for gfxPlatform
 #include "gfxPoint.h"            // for gfxPoint
 #include "gfxRect.h"             // for gfxRect
@@ -25,11 +27,21 @@
 #include "nsPresContext.h"       // for nsPresContext
 #include "nsString.h"            // for nsString
 #include "nsStyleConsts.h"       // for StyleHyphens::None
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/BrowsingContext.h"
 #include "mozilla/dom/Document.h"
 
 class gfxUserFontSet;
 using namespace mozilla;
+
+struct nsFontMetrics::SpoofedMetricsSlot {
+  bool computed = false;
+  bool spoofed = false;
+  uint32_t epoch = 0;
+  uint32_t userContextId = 0;
+  const gfxFont* font = nullptr;
+  gfxFont::Metrics metrics;
+};
 
 namespace {
 
@@ -225,12 +237,116 @@ nscoord nsFontMetrics::MathBaseline() const {
   return ROUND_TO_TWIPS(GetBaseline(this, gfxFont::kMath));
 }
 
+decltype(auto) nsFontMetrics::GetThebesMetrics(
+    FontOrientation aOrientation) const {
+  RefPtr<gfxFont> font = mFontGroup ? mFontGroup->GetFirstValidFont() : nullptr;
+  if (!font) {
+    // Preserve the historical behavior of dereferencing the first valid font;
+    // callers only reach this with a populated font group.
+    static const gfxFont::Metrics empty;
+    return static_cast<const gfxFont::Metrics&>(empty);
+  }
+  const gfxFont::Metrics& hostMetrics = font->GetMetrics(aOrientation);
+  uint32_t userContextId = mFontGroup->GetUserContextId();
+  // UC0 (non-container) tabs are stock Firefox in Profile mode.
+  if (userContextId == 0 ||
+      !StaticPrefs::privacy_fingerprint_profileMode()) {
+    return hostMetrics;
+  }
+
+  if (!mSpoofedMetrics) {
+    mSpoofedMetrics = MakeUnique<SpoofedMetricsSlot[]>(2);
+  }
+  auto& slot = mSpoofedMetrics[aOrientation == eVertical ? 1 : 0];
+  uint32_t epoch = gfxTextFingerprint::GetProfileEpoch(userContextId);
+  if (slot.computed && slot.epoch == epoch &&
+      slot.userContextId == userContextId && slot.font == font.get()) {
+    return slot.spoofed ? static_cast<const gfxFont::Metrics&>(slot.metrics)
+                        : hostMetrics;
+  }
+
+  slot.computed = true;
+  slot.epoch = epoch;
+  slot.userContextId = userContextId;
+  slot.font = font.get();
+  slot.spoofed = false;
+  slot.metrics = hostMetrics;
+
+  gfxFontEntry* entry = font->GetFontEntry();
+  if (!entry) {
+    return hostMetrics;
+  }
+  nsCString fontFamily = entry->FamilyName();
+  nsCString entryName = entry->OriginalLocalName();
+  if (entryName.IsEmpty()) {
+    entryName = entry->Name();
+  }
+  float fontSize = static_cast<float>(font->GetAdjustedSize());
+  gfxTextFingerprint::VerticalMetrics spoofed;
+  if (!gfxTextFingerprint::GetSpoofedVerticalMetrics(
+          userContextId, fontFamily, entryName, fontSize, spoofed)) {
+    return hostMetrics;
+  }
+
+  gfxFont::Metrics& m = slot.metrics;
+  if (spoofed.maxAscent >= 0.0f) {
+    m.maxAscent = spoofed.maxAscent;
+  }
+  if (spoofed.maxDescent >= 0.0f) {
+    m.maxDescent = spoofed.maxDescent;
+  }
+  if (spoofed.xHeight >= 0.0f) {
+    m.xHeight = spoofed.xHeight;
+  }
+  if (spoofed.capHeight >= 0.0f) {
+    m.capHeight = spoofed.capHeight;
+  }
+  if (spoofed.zeroWidth >= 0.0f) {
+    m.zeroWidth = spoofed.zeroWidth;
+  }
+
+  // Recompute derived metrics (same logic as CalculateDerivedMetrics).
+  m.maxHeight = m.maxAscent + m.maxDescent;
+  m.internalLeading = std::max(0.0, m.maxHeight - m.emHeight);
+  if (m.maxHeight > 0.0) {
+    m.emAscent = m.maxAscent * m.emHeight / m.maxHeight;
+    m.emDescent = m.emHeight - m.emAscent;
+  }
+
+  // Space width is consumed by intrinsic sizing/nsFontMetrics::SpaceWidth and
+  // bypasses the HarfBuzz shaper, so spoof it with the same Layer1/Layer2
+  // arithmetic used for simple space glyphs.
+  uint16_t upem = entry->UnitsPerEm();
+  uint32_t hostUpem =
+      (upem > 0 && upem != gfxFontEntry::kInvalidUPEM) ? upem : 0;
+  const gfxFontStyle* style = font->GetStyle();
+  bool normalStyle = !style || style->IsNormalStyle();
+  uint32_t styleSalt = 0;
+  if (!normalStyle) {
+    if (!style->style.IsNormal()) {
+      styleSalt |= 1u;
+    }
+    if (!style->width.IsNormal()) {
+      styleSalt |= 2u;
+    }
+    if (style->weight < FontWeight::NORMAL) {
+      styleSalt |= 4u;
+    } else if (style->weight > FontWeight::NORMAL) {
+      styleSalt |= 8u;
+    }
+  }
+  m.spaceWidth = gfxTextFingerprint::GetSpoofedAdvancePx(
+      userContextId, fontFamily, entryName, uint32_t(' '), hostUpem,
+      normalStyle, styleSalt, fontSize, static_cast<float>(m.spaceWidth));
+
+  slot.spoofed = true;
+  return static_cast<const gfxFont::Metrics&>(slot.metrics);
+}
+
 static const gfxFont::Metrics& GetMetrics(
     const nsFontMetrics* aFontMetrics,
     nsFontMetrics::FontOrientation aOrientation) {
-  RefPtr<gfxFont> font =
-      aFontMetrics->GetThebesFontGroup()->GetFirstValidFont();
-  return font->GetMetrics(aOrientation);
+  return aFontMetrics->GetThebesMetrics(aOrientation);
 }
 
 static const gfxFont::Metrics& GetMetrics(const nsFontMetrics* aFontMetrics) {

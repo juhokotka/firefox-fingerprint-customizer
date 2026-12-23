@@ -351,6 +351,12 @@ bool nsRFPService::IsTargetActiveForMode(RFPTarget aTarget,
         case RFPTarget::ScreenRect:
         case RFPTarget::ScreenAvailRect:
         case RFPTarget::WindowDevicePixelRatio:
+        case RFPTarget::WindowOuterSize:
+        case RFPTarget::WindowScreenXY:
+        case RFPTarget::MouseEventScreenPoint:
+        case RFPTarget::CSSDeviceSize:
+        case RFPTarget::CSSColorInfo:
+        case RFPTarget::CSSResolution:
         case RFPTarget::MediaDevices:
         case RFPTarget::AudioSampleRate:
         case RFPTarget::AudioContext:
@@ -1378,7 +1384,14 @@ nsresult nsRFPService::GetBrowsingSessionKey(
   // If any fingerprinting randomization protection is enabled, we generate the
   // browsing session key.
   // Note that there is only canvas randomization protection currently.
-  if (!nsContentUtils::ShouldResistFingerprinting(
+  // profileMode: containers (userContextId != 0) enable canvas/WebGL randomization
+  // per target whitelist, whereas global contextless ShouldResistFingerprinting
+  // returns false in profileMode to keep UC0 unspoofed. Let containers pass here;
+  // UC0 must still fail here so normal tabs never receive a randomization key.
+  bool isProfileContainer =
+      IsProfileModeEnabled() && aOriginAttributes.mUserContextId != 0;
+  if (!isProfileContainer &&
+      !nsContentUtils::ShouldResistFingerprinting(
           "Checking the target activation globally without local context",
           RFPTarget::CanvasRandomization) &&
       !nsContentUtils::ShouldResistFingerprinting(
@@ -1408,7 +1421,7 @@ nsresult nsRFPService::GetBrowsingSessionKey(
   // isolated by userContextId and the key is still bound to the top-level
   // site via HMAC in GenerateKey).
   uint32_t userContextId = aOriginAttributes.mUserContextId;
-  if (userContextId != 0) {
+  if (userContextId != 0 && IsProfileModeEnabled()) {
     dom::ProfileArgs profile;
     if (dom::WindowGlobalParent::GetCachedProfile(userContextId, &profile) &&
         profile.noise().isSome()) {
@@ -1513,7 +1526,13 @@ Maybe<nsTArray<uint8_t>> nsRFPService::GenerateKey(nsIChannel* aChannel) {
   //
   // Note that canvas randomization is the only fingerprinting randomization
   // protection currently.
-  if (!nsContentUtils::ShouldResistFingerprinting(
+  // profileMode: allow containers (uc != 0) to obtain their canvasSeed-derived
+  // randomization key. UC0 (uc == 0) keeps profileContainerRandomization false and
+  // goes through the OA-aware checks below which return false for UC0.
+  bool profileContainerRandomization =
+      IsProfileModeEnabled() && attrs.mUserContextId != 0;
+  if (!profileContainerRandomization &&
+      !nsContentUtils::ShouldResistFingerprinting(
           aChannel, RFPTarget::CanvasRandomization) &&
       !nsContentUtils::ShouldResistFingerprinting(
           aChannel, RFPTarget::WebGLRandomization) &&
@@ -3165,7 +3184,7 @@ Maybe<RFPTargetSet> nsRFPService::GetOverriddenFingerprintingSettingsForURI(
 void nsRFPService::GetMediaDeviceName(nsString& aName,
                                       dom::MediaDeviceKind aKind,
                                       uint32_t aUserContextId) {
-  if (aUserContextId != 0) {
+  if (aUserContextId != 0 && IsProfileModeEnabled()) {
     dom::ProfileArgs profile;
     if (dom::WindowGlobalParent::GetCachedProfile(aUserContextId, &profile) &&
         profile.device().isSome()) {

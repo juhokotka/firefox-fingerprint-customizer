@@ -4,9 +4,13 @@
 
 #include "mozilla/dom/ResponsiveImageSelector.h"
 
+#include <cmath>
+
+#include "mozilla/LookAndFeel.h"
 #include "mozilla/PresShell.h"
 #include "mozilla/PresShellInlines.h"
 #include "mozilla/ServoStyleSetInlines.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/BrowsingContext.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/DocumentInlines.h"
@@ -296,12 +300,22 @@ bool ResponsiveImageSelector::SelectImage(bool aReselect) {
     bool useFallback = true;
     if (dom::BrowsingContext* bc = doc->GetBrowsingContext()) {
       uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-      if (userContextId != 0) {
+      if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode()) {
         dom::ProfileArgs profile;
         if (dom::WindowGlobalChild::GetProfileForUserContextId(userContextId,
                                                                &profile) &&
             profile.device().isSome()) {
-          displayDensity = profile.device().ref().devicePixelRatio();
+          double zoom = 1.0;
+          float systemZoom = LookAndFeel::SystemZoomSettings().mFullZoom;
+          if (systemZoom > 0.0f) {
+            zoom = double(pctx->GetFullZoom()) / double(systemZoom);
+          }
+          if (!std::isfinite(zoom) || zoom <= 0.0) {
+            zoom = 1.0;
+          }
+          displayDensity =
+              profile.device().ref().devicePixelRatio() * zoom;
           useFallback = false;
         }
       }

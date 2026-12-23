@@ -1598,6 +1598,24 @@ bool gfxHarfBuzzShaper::ShapeText(const char16_t* aText, uint32_t aOffset,
         gfxFontMetricDatabase::EnsureLoaded();
       }
 
+      // Monospaced target fonts must keep identical advances across all glyphs.
+      // Apply one uniform Layer-2 residual per font (keyed on ' ') rather than
+      // per-codepoint jitter, which would break 'i' == 'W' == ' ' equality.
+      bool monospaceUniformJitter = false;
+      if (targetOS != gfxFontMetricDatabase::TargetOS::None && normalStyle &&
+          !fontFamily.IsEmpty()) {
+        uint32_t uI = 0, uW = 0, uS = 0;
+        auto aI = gfxFontMetricDatabase::GetAdvanceWidth(
+            targetOS, fontFamily, uint32_t('i'), &uI);
+        auto aW = gfxFontMetricDatabase::GetAdvanceWidth(
+            targetOS, fontFamily, uint32_t('W'), &uW);
+        auto aS = gfxFontMetricDatabase::GetAdvanceWidth(
+            targetOS, fontFamily, uint32_t(' '), &uS);
+        monospaceUniformJitter =
+            aI.isSome() && aW.isSome() && aS.isSome() && uI > 0 && uI == uW &&
+            uI == uS && aI.value() == aW.value() && aI.value() == aS.value();
+      }
+
       for (uint32_t i = 0; i < numGlyphs; i++) {
         // Look up the source Unicode codepoint from the cluster index
         // (hb_glyph_info_t.cluster is the index into the input text)
@@ -1703,8 +1721,9 @@ bool gfxHarfBuzzShaper::ShapeText(const char16_t* aText, uint32_t aOffset,
         // marks, whose advance must stay exactly zero.
         if (profileState.hasSeed && canSpoofAdvance && gridUpem != 0) {
           uint32_t cpKey = hasCodepoint ? codepoint : glyphInfos[i].codepoint;
+          uint32_t jitterKeyCp = monospaceUniformJitter ? uint32_t(' ') : cpKey;
           int32_t jitterDU = gfxTextFingerprint::GetAdvanceJitterDU(
-              profileState, fontFamily, cpKey, gridUpem, styleSalt);
+              profileState, fontFamily, jitterKeyCp, gridUpem, styleSalt);
           if (jitterDU != 0) {
             int64_t delta =
                 (int64_t(jitterDU) * int64_t(FloatToFixed(fontSizePx))) /

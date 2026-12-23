@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "gfxTextRun.h"
+#include "mozilla/StaticPrefs_privacy.h"
 
 #include "SharedFontList-impl.h"
 #include "TextDrawTarget.h"
@@ -1663,6 +1664,25 @@ void gfxTextRun::SetSpaceGlyph(gfxFont* aFont, DrawTarget* aDrawTarget,
       GetUserContextId());
 }
 
+static uint32_t StyleSaltForAdvance(const gfxFontStyle* aStyle) {
+  if (!aStyle || aStyle->IsNormalStyle()) {
+    return 0;
+  }
+  uint32_t salt = 0;
+  if (!aStyle->style.IsNormal()) {
+    salt |= 1u;
+  }
+  if (!aStyle->width.IsNormal()) {
+    salt |= 2u;
+  }
+  if (aStyle->weight < FontWeight::NORMAL) {
+    salt |= 4u;
+  } else if (aStyle->weight > FontWeight::NORMAL) {
+    salt |= 8u;
+  }
+  return salt;
+}
+
 bool gfxTextRun::SetSpaceGlyphIfSimple(gfxFont* aFont, uint32_t aCharIndex,
                                        char16_t aSpaceChar,
                                        gfx::ShapedTextFlags aOrientation) {
@@ -1675,8 +1695,30 @@ bool gfxTextRun::SetSpaceGlyphIfSimple(gfxFont* aFont, uint32_t aCharIndex,
       (aOrientation & gfx::ShapedTextFlags::TEXT_ORIENT_VERTICAL_UPRIGHT)
           ? nsFontMetrics::eVertical
           : nsFontMetrics::eHorizontal;
-  uint32_t spaceWidthAppUnits = NS_lroundf(
-      aFont->GetMetrics(fontOrientation).spaceWidth * mAppUnitsPerDevUnit);
+  float spaceWidth = aFont->GetMetrics(fontOrientation).spaceWidth;
+  // Simple space glyphs bypass the HarfBuzz shaper, so apply the same Layer 1
+  // / Layer 2 advance spoofing here; otherwise every multi-word measurement
+  // leaks the host OS's space advance. Vertical runs are left untouched, as
+  // in the shaper.
+  if (fontOrientation == nsFontMetrics::eHorizontal) {
+    if (gfxFontEntry* entry = aFont->GetFontEntry()) {
+      nsCString family = entry->FamilyName();
+      nsCString entryName = entry->OriginalLocalName();
+      if (entryName.IsEmpty()) {
+        entryName = entry->Name();
+      }
+      uint16_t upem = entry->UnitsPerEm();
+      uint32_t hostUpem =
+          (upem > 0 && upem != gfxFontEntry::kInvalidUPEM) ? upem : 0;
+      const gfxFontStyle* style = aFont->GetStyle();
+      bool normalStyle = !style || style->IsNormalStyle();
+      spaceWidth = gfxTextFingerprint::GetSpoofedAdvancePx(
+          GetUserContextId(), family, entryName, uint32_t(aSpaceChar),
+          hostUpem, normalStyle, StyleSaltForAdvance(style),
+          aFont->GetAdjustedSize(), spaceWidth);
+    }
+  }
+  uint32_t spaceWidthAppUnits = NS_lroundf(spaceWidth * mAppUnitsPerDevUnit);
   if (!CompressedGlyph::IsSimpleAdvance(spaceWidthAppUnits)) {
     return false;
   }
@@ -2476,7 +2518,12 @@ already_AddRefed<gfxTextRun> gfxFontGroup::MakeEmptyTextRun(
     const Parameters* aParams, gfx::ShapedTextFlags aFlags,
     nsTextFrameUtils::Flags aFlags2) {
   aFlags |= ShapedTextFlags::TEXT_IS_8BIT;
-  return gfxTextRun::Create(aParams, 0, this, aFlags, aFlags2);
+  RefPtr<gfxTextRun> textRun =
+      gfxTextRun::Create(aParams, 0, this, aFlags, aFlags2);
+  if (textRun) {
+    textRun->SetUserContextId(mUserContextId);
+  }
+  return textRun.forget();
 }
 
 already_AddRefed<gfxTextRun> gfxFontGroup::MakeSpaceTextRun(
@@ -2489,6 +2536,7 @@ already_AddRefed<gfxTextRun> gfxFontGroup::MakeSpaceTextRun(
   if (!textRun) {
     return nullptr;
   }
+  textRun->SetUserContextId(mUserContextId);
 
   gfx::ShapedTextFlags orientation = aFlags & ShapedTextFlags::TEXT_ORIENT_MASK;
   if (orientation == ShapedTextFlags::TEXT_ORIENT_VERTICAL_MIXED) {
@@ -2534,6 +2582,7 @@ already_AddRefed<gfxTextRun> gfxFontGroup::MakeBlankTextRun(
   if (!textRun) {
     return nullptr;
   }
+  textRun->SetUserContextId(mUserContextId);
 
   gfx::ShapedTextFlags orientation = aFlags & ShapedTextFlags::TEXT_ORIENT_MASK;
   if (orientation == ShapedTextFlags::TEXT_ORIENT_VERTICAL_MIXED) {
@@ -4121,8 +4170,18 @@ already_AddRefed<gfxFont> gfxFontGroup::WhichPrefFontSupportsChar(
         mFallbackGeneric != StyleGenericFontFamily::None
             ? mFallbackGeneric
             : pfl->GetDefaultGeneric(currentLang);
+    FontVisibilityProvider* prefFontProvider = mFontVisibilityProvider;
+    if (StaticPrefs::privacy_fingerprint_profileMode() && prefFontProvider &&
+        prefFontProvider->GetUserContextId() != 0) {
+      // Glyph fallback must use the standard host pref font list so characters
+      // (especially CJK) consistently resolve to the host's preferred face
+      // instead of a roster-trimmed pref list mixed with system fallback.
+      // Latin visibility probing is unaffected because Latin characters already
+      // resolve inside mFonts before fallback is reached.
+      prefFontProvider = nullptr;
+    }
     gfxPlatformFontList::PrefFontList* families = pfl->GetPrefFontsLangGroup(
-        mFontVisibilityProvider, generic, currentLang);
+        prefFontProvider, generic, currentLang);
     NS_ASSERTION(families, "no pref font families found");
 
     // find the first pref font that includes the character

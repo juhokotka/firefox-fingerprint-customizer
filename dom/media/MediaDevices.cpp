@@ -10,6 +10,7 @@
 #include "MediaTrackConstraints.h"
 #include "mozilla/MediaManager.h"
 #include "mozilla/StaticPrefs_media.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/BrowsingContext.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/MediaDeviceInfo.h"
@@ -355,6 +356,7 @@ RefPtr<MediaDeviceSetRefCnt> MediaDevices::FilterExposedDevices(
     if (BrowsingContext* bc = window->GetBrowsingContext()) {
       uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
       if (userContextId != 0 &&
+          StaticPrefs::privacy_fingerprint_profileMode() &&
           WindowGlobalChild::GetProfileForUserContextId(userContextId,
                                                         &profileStorage) &&
           profileStorage.device().isSome()) {
@@ -444,11 +446,15 @@ RefPtr<MediaDeviceSetRefCnt> MediaDevices::FilterExposedDevices(
           nsString group;
           group.AppendLiteral("profile:audio:");
           group.AppendInt(groupIndex);
+          uint32_t sampleRate = profileDevice.audioSampleRate();
+          if (!sampleRate) {
+            sampleRate = 44100;
+          }
           RefPtr info = new AudioDeviceInfo(
               nullptr, wideLabel, group, u""_ns, CUBEB_DEVICE_TYPE_OUTPUT,
               CUBEB_DEVICE_STATE_ENABLED, CUBEB_DEVICE_PREF_ALL,
-              CUBEB_DEVICE_FMT_ALL, CUBEB_DEVICE_FMT_S16NE, 2, 44100, 44100,
-              44100, 128, 128);
+              CUBEB_DEVICE_FMT_ALL, CUBEB_DEVICE_FMT_S16NE, 2, sampleRate,
+              sampleRate, sampleRate, 128, 128);
           exposed->AppendElement(
               new MediaDevice(fakeEngine, info, u""_ns));
         }

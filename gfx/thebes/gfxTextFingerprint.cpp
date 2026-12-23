@@ -14,6 +14,7 @@
 #include "mozilla/Atomics.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/StaticMutex.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "nsTHashMap.h"
 #include "nsTHashSet.h"
 #include "nsHashKeys.h"
@@ -180,8 +181,18 @@ void gfxTextFingerprint::ClearSeed(uint32_t aUserContextId) {
   BumpEpochLocked(aUserContextId);
 }
 
+static bool ProfileModeActive() {
+  // Normal Mode (profileMode off) must be stock host metrics even if a content
+  // process still holds a cached Profile or text seed from an earlier
+  // container-mode session.
+  return StaticPrefs::privacy_fingerprint_profileMode();
+}
+
 /* static */
 uint32_t gfxTextFingerprint::GetSeedHash(uint32_t aUserContextId) {
+  if (!ProfileModeActive() || aUserContextId == 0) {
+    return 0;
+  }
   StaticMutexAutoLock lock(gTextFpLock);
   if (!gStateMap) {
     return 0;
@@ -192,18 +203,24 @@ uint32_t gfxTextFingerprint::GetSeedHash(uint32_t aUserContextId) {
 
 /* static */
 nsCString gfxTextFingerprint::GetTargetPlatform(uint32_t aUserContextId) {
+  if (!ProfileModeActive() || aUserContextId == 0) {
+    return nsCString();
+  }
   StaticMutexAutoLock lock(gTextFpLock);
   if (!gStateMap) {
-    return ""_ns;
+    return nsCString();
   }
   auto entry = gStateMap->Lookup(aUserContextId);
-  return entry ? nsCString(entry.Data().targetPlatform) : ""_ns;
+  return entry ? nsCString(entry.Data().targetPlatform) : nsCString();
 }
 
 /* static */
 gfxTextFingerprint::ProfileState gfxTextFingerprint::GetProfileState(
     uint32_t aUserContextId) {
   ProfileState state;
+  if (!ProfileModeActive() || aUserContextId == 0) {
+    return state;
+  }
   StaticMutexAutoLock lock(gTextFpLock);
   if (!gStateMap) {
     return state;
@@ -271,6 +288,71 @@ int32_t gfxTextFingerprint::GetAdvanceJitterDU(const ProfileState& aState,
   }
   uint32_t span = uint32_t(2 * range + 1);
   return int32_t(h % span) - range;
+}
+
+/* static */
+float gfxTextFingerprint::GetSpoofedAdvancePx(
+    uint32_t aUserContextId, const nsACString& aFontFamily,
+    const nsACString& aEntryName, uint32_t aCodepoint, uint32_t aHostUnitsPerEm,
+    bool aNormalStyle, uint32_t aStyleSalt, float aFontSizePx,
+    float aHostAdvancePx) {
+  if (aFontSizePx <= 0) {
+    return aHostAdvancePx;
+  }
+  ProfileState state = GetProfileState(aUserContextId);
+  if (state.seedHash == 0 && state.targetPlatform.IsEmpty()) {
+    return aHostAdvancePx;
+  }
+  auto targetOS =
+      state.targetPlatform.IsEmpty()
+          ? gfxFontMetricDatabase::TargetOS::None
+          : gfxFontMetricDatabase::PlatformToOS(state.targetPlatform);
+  nsCString fontFamily;
+  if (targetOS != gfxFontMetricDatabase::TargetOS::None) {
+    nsCString family(aFontFamily);
+    fontFamily = gfxFontMetricDatabase::MapFontFamily(family, targetOS);
+    if (fontFamily.Equals(family, nsCaseInsensitiveCStringComparator) &&
+        !aEntryName.IsEmpty()) {
+      nsCString mapped = gfxFontMetricDatabase::MapFontFamily(aEntryName, targetOS);
+      if (!mapped.Equals(aEntryName, nsCaseInsensitiveCStringComparator)) {
+        fontFamily = mapped;
+      }
+    }
+  } else {
+    fontFamily = aFontFamily;
+  }
+
+  float advancePx = aHostAdvancePx;
+  uint32_t gridUpem = aHostUnitsPerEm;
+  if (targetOS != gfxFontMetricDatabase::TargetOS::None && aNormalStyle &&
+      !fontFamily.IsEmpty()) {
+    uint32_t targetUpem = 0;
+    auto targetAdvance = gfxFontMetricDatabase::GetAdvanceWidth(
+        targetOS, fontFamily, aCodepoint, &targetUpem);
+    if (targetAdvance.isSome() && targetUpem > 0) {
+      advancePx = float(targetAdvance.value()) / float(targetUpem) * aFontSizePx;
+      gridUpem = targetUpem;
+    }
+  }
+  if (state.hasSeed && gridUpem != 0) {
+    uint32_t jitterKey = aCodepoint;
+    if (targetOS != gfxFontMetricDatabase::TargetOS::None && aNormalStyle &&
+        !fontFamily.IsEmpty()) {
+      uint32_t uI = 0, uW = 0;
+      auto aI = gfxFontMetricDatabase::GetAdvanceWidth(
+          targetOS, fontFamily, uint32_t('i'), &uI);
+      auto aW = gfxFontMetricDatabase::GetAdvanceWidth(
+          targetOS, fontFamily, uint32_t('W'), &uW);
+      if (aI.isSome() && aW.isSome() && uI > 0 && uI == uW &&
+          aI.value() == aW.value()) {
+        jitterKey = uint32_t(' ');
+      }
+    }
+    int32_t jitterDU = GetAdvanceJitterDU(state, fontFamily, jitterKey,
+                                          gridUpem, aStyleSalt);
+    advancePx += float(jitterDU) * aFontSizePx / float(gridUpem);
+  }
+  return advancePx;
 }
 
 /* static */

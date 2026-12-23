@@ -6,6 +6,8 @@
 
 #include "nsContentUtils.h"
 
+#include "FingerprintProfileMode.h"
+
 #include <fmt/format.h>
 
 #include <algorithm>
@@ -2732,6 +2734,13 @@ bool nsContentUtils::IsCallerChromeOrElementTransformGettersEnabled(
 /* static */
 bool nsContentUtils::ShouldResistFingerprinting(bool aIsPrivateMode,
                                                 RFPTarget aTarget) {
+  // Contextless fallback: Profile (container) mode must not spoof UC0/normal
+  // tabs, and callers with a container context go through Document/Worker/
+  // channel checks that handle the context explicitly.
+  if (nsRFPService::IsProfileModeEnabled() &&
+      !nsRFPService::IsRFPPrefEnabled(aIsPrivateMode)) {
+    return false;
+  }
   return nsRFPService::IsRFPEnabledFor(aIsPrivateMode, aTarget, Nothing());
 }
 
@@ -2916,11 +2925,23 @@ bool nsContentUtils::ShouldResistFingerprinting(const char* aJustification,
 
 namespace {
 
-// This function is only called within this file for Positive Return Checks
-bool ShouldResistFingerprinting_(const char* aJustification,
-                                 bool aIsPrivateMode, RFPTarget aTarget) {
+// This function is only called within this file for Positive Return Checks.
+// Profile (container) mode must be evaluated per-origin-attributes: container
+// tabs (userContextId != 0) honor the Profile target whitelist, while UC0
+// tabs remain stock Firefox.
+bool ShouldResistFingerprintingForOA(const OriginAttributes& aOriginAttributes,
+                                     RFPTarget aTarget) {
+  bool isPBM = aOriginAttributes.IsPrivateBrowsing();
+  if (IsProfileProtectionDisabledForUserContext(isPBM,
+                                                aOriginAttributes.mUserContextId)) {
+    return false;
+  }
+  if (nsRFPService::IsProfileModeEnabled() &&
+      !nsRFPService::IsRFPPrefEnabled(isPBM)) {
+    return nsRFPService::IsRFPEnabledFor(isPBM, aTarget, Nothing());
+  }
   // See comment in header file for information about usage
-  return nsContentUtils::ShouldResistFingerprinting(aIsPrivateMode, aTarget);
+  return nsContentUtils::ShouldResistFingerprinting(isPBM, aTarget);
 }
 
 }  // namespace
@@ -2993,7 +3014,8 @@ bool nsContentUtils::ShouldResistFingerprinting(nsIChannel* aChannel,
 
   // With this check, we can ensure that the prefs and target say yes, so only
   // an exemption would cause us to return false.
-  if (!ShouldResistFingerprinting_("Positive return check", isPBM, aTarget)) {
+  if (!ShouldResistFingerprintingForOA(loadInfo->GetOriginAttributes(),
+                                       aTarget)) {
     MOZ_LOG(nsContentUtils::ResistFingerprintingLog(), LogLevel::Debug,
             ("Inside ShouldResistFingerprinting(nsIChannel*)"
              " Positive return check said false (PBM: %s)",
@@ -3099,7 +3121,7 @@ bool nsContentUtils::ShouldResistFingerprinting_dangerous(
            " OriginAttributes) and the URI is %s  (PBM: %s)",
            aURI->GetSpecOrDefault().get(), isPBM ? "Yes" : "No"));
 
-  if (!ShouldResistFingerprinting_("Positive return check", isPBM, aTarget)) {
+  if (!ShouldResistFingerprintingForOA(aOriginAttributes, aTarget)) {
     MOZ_LOG(nsContentUtils::ResistFingerprintingLog(), LogLevel::Debug,
             ("Inside ShouldResistFingerprinting_dangerous(nsIURI*,"
              " OriginAttributes) Positive return check said false (PBM: %s)",
@@ -3165,7 +3187,7 @@ bool nsContentUtils::ShouldResistFingerprinting_dangerous(
          origin.get(), isPBM ? "Yes" : "No"));
   }
 
-  if (!ShouldResistFingerprinting_("Positive return check", isPBM, aTarget)) {
+  if (!ShouldResistFingerprintingForOA(originAttributes, aTarget)) {
     MOZ_LOG(nsContentUtils::ResistFingerprintingLog(), LogLevel::Debug,
             ("Inside ShouldResistFingerprinting(nsIPrincipal*) Positive return "
              "check said false (PBM: %s)",

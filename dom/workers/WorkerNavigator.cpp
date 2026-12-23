@@ -22,6 +22,7 @@
 #include "mozilla/dom/WorkerNavigatorBinding.h"
 #include "mozilla/dom/WorkerStatus.h"
 #include "mozilla/dom/network/Connection.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/webgpu/Instance.h"
 #include "nsCOMPtr.h"
 #include "nsDebug.h"
@@ -258,7 +259,9 @@ void WorkerNavigator::GetAppVersion(nsString& aAppVersion,
   // profileMode: honor the per-container appVersion override.
   nsString profileAppVersion;
   bool found = false;
-  if (WindowGlobalChild::HasProfileForUserContextId(
+  if (StaticPrefs::privacy_fingerprint_profileMode() &&
+      workerPrivate->GetOriginAttributes().mUserContextId != 0 &&
+      WindowGlobalChild::HasProfileForUserContextId(
           workerPrivate->GetOriginAttributes().mUserContextId)) {
     RefPtr<GetProfileAppVersionRunnable> runnable = new GetProfileAppVersionRunnable(
         workerPrivate, profileAppVersion, found);
@@ -294,7 +297,9 @@ void WorkerNavigator::GetPlatform(nsString& aPlatform, CallerType aCallerType,
   // profileMode: honor the per-container platform override.
   nsString profilePlatform;
   bool found = false;
-  if (WindowGlobalChild::HasProfileForUserContextId(
+  if (StaticPrefs::privacy_fingerprint_profileMode() &&
+      workerPrivate->GetOriginAttributes().mUserContextId != 0 &&
+      WindowGlobalChild::HasProfileForUserContextId(
           workerPrivate->GetOriginAttributes().mUserContextId)) {
     RefPtr<GetProfilePlatformRunnable> runnable = new GetProfilePlatformRunnable(
         workerPrivate, profilePlatform, found);
@@ -349,7 +354,7 @@ class GetUserAgentRunnable final : public WorkerMainThreadRunnable {
     // fingerprint Profile before falling back to the generic path.
     uint32_t userContextId =
         workerPrivate->GetOriginAttributes().mUserContextId;
-    {
+    if (StaticPrefs::privacy_fingerprint_profileMode()) {
       ProfileArgs profile;
       if (WindowGlobalChild::GetProfileForUserContextId(
               userContextId, &profile) &&
@@ -399,9 +404,10 @@ uint64_t WorkerNavigator::HardwareConcurrency() const {
 
   // profileMode: return the per-container hardwareConcurrency from the
   // fingerprint Profile, so the worker value matches the main-thread value.
-  // Only pay for the cross-thread round trip when a Profile actually exists;
-  // the default profile (userContextId 0) counts when profileMode is on.
-  if (WindowGlobalChild::HasProfileForUserContextId(
+  // UC0 (non-container) workers are stock Firefox and never use a Profile.
+  if (StaticPrefs::privacy_fingerprint_profileMode() &&
+      workerPrivate->GetOriginAttributes().mUserContextId != 0 &&
+      WindowGlobalChild::HasProfileForUserContextId(
           workerPrivate->GetOriginAttributes().mUserContextId)) {
     // Fetch the profile value synchronously on the main thread.
     uint64_t profileVal = 0;

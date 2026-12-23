@@ -246,6 +246,11 @@ public:
   // for a cross-thread round trip on every property read.
   static bool HasProfileForUserContextId(uint32_t aUserContextId);
   static void ClearProfileForUserContextId(uint32_t aUserContextId);
+  // Seed the process-wide Profile cache for container contexts hosted in a
+  // content process that has no WindowGlobal of its own (remote/service
+  // workers). UC0 is ignored (stock Firefox).
+  static void SetProfileForUserContextId(uint32_t aUserContextId,
+                                         const ProfileArgs& aProfile);
 
   // ── Per-container font roster checks ─────────────────────────────────
   // Consulted by every FontVisibilityProvider implementation (nsPresContext,

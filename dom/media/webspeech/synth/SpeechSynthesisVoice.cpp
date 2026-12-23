@@ -33,7 +33,21 @@ void SpeechSynthesisVoice::GetVoiceURI(nsString& aRetval) const {
   aRetval = mUri;
 }
 
+void SpeechSynthesisVoice::InitSynthetic(const nsAString& aName,
+                                         const nsAString& aLang,
+                                         bool aLocalService, bool aIsDefault) {
+  mSynthetic = true;
+  mSynthName = aName;
+  mSynthLang = aLang;
+  mSynthLocalService = aLocalService;
+  mSynthDefault = aIsDefault;
+}
+
 void SpeechSynthesisVoice::GetName(nsString& aRetval) const {
+  if (mSynthetic) {
+    aRetval = mSynthName;
+    return;
+  }
   DebugOnly<nsresult> rv =
       nsSynthVoiceRegistry::GetInstance()->GetVoiceName(mUri, aRetval);
   NS_WARNING_ASSERTION(NS_SUCCEEDED(rv),
@@ -41,6 +55,10 @@ void SpeechSynthesisVoice::GetName(nsString& aRetval) const {
 }
 
 void SpeechSynthesisVoice::GetLang(nsString& aRetval) const {
+  if (mSynthetic) {
+    aRetval = mSynthLang;
+    return;
+  }
   DebugOnly<nsresult> rv =
       nsSynthVoiceRegistry::GetInstance()->GetVoiceLang(mUri, aRetval);
   NS_WARNING_ASSERTION(NS_SUCCEEDED(rv),
@@ -48,6 +66,9 @@ void SpeechSynthesisVoice::GetLang(nsString& aRetval) const {
 }
 
 bool SpeechSynthesisVoice::LocalService() const {
+  if (mSynthetic) {
+    return mSynthLocalService;
+  }
   bool isLocal;
   DebugOnly<nsresult> rv =
       nsSynthVoiceRegistry::GetInstance()->IsLocalVoice(mUri, &isLocal);
@@ -58,6 +79,9 @@ bool SpeechSynthesisVoice::LocalService() const {
 }
 
 bool SpeechSynthesisVoice::Default() const {
+  if (mSynthetic) {
+    return mSynthDefault;
+  }
   bool isDefault;
   DebugOnly<nsresult> rv =
       nsSynthVoiceRegistry::GetInstance()->IsDefaultVoice(mUri, &isDefault);

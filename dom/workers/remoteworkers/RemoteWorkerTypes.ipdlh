@@ -10,6 +10,7 @@ include URIParams;
 include DOMTypes;
 include NeckoChannelParams;
 include ProtocolTypes;
+include WindowGlobalTypes;
 
 include "mozilla/dom/ClientIPCUtils.h";
 include "mozilla/dom/ReferrerInfoUtils.h";
@@ -106,6 +107,11 @@ struct RemoteWorkerData
   nsString[] languageOverride;
 
   nsString timezoneOverride;
+
+  // Fingerprint Profile for container-scoped remote workers (Shared/Service
+  // Workers), so the worker process can populate its ProfileCache without
+  // hosting a WindowGlobal. UC0 workers leave this empty.
+  ProfileArgs? profile;
 };
 
 // ErrorData/ErrorDataNote correspond to WorkerErrorReport/WorkerErrorNote

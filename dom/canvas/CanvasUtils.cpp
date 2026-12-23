@@ -382,7 +382,13 @@ ImageExtraction ImageExtractionResult(dom::HTMLCanvasElement* aCanvasElement,
     return ImageExtraction::Placeholder;
   }
 
-  if (ownerDoc->ShouldResistFingerprinting(
+  // profileMode: EfficientRandomize's pixel noise is applied in the draw/raster
+  // pipeline which is not wired for Profile protection, whereas getImageData and
+  // GetImageBuffer only randomize for ImageExtraction::Randomize. Route Profile
+  // mode through CanvasRandomization (Randomize) instead; UC0 is unaffected
+  // because CanvasRandomization is not enabled for UC0 (returns Unrestricted).
+  if (!StaticPrefs::privacy_fingerprint_profileMode() &&
+      ownerDoc->ShouldResistFingerprinting(
           RFPTarget::EfficientCanvasRandomization) &&
       GetCanvasExtractDataPermission(aPrincipal) !=
           nsIPermissionManager::ALLOW_ACTION) {
@@ -551,7 +557,8 @@ ImageExtraction ImageExtractionResult(dom::OffscreenCanvas* aOffscreenCanvas,
     return ImageExtraction::Unrestricted;
   }
 
-  if (aOffscreenCanvas->ShouldResistFingerprinting(
+  if (!StaticPrefs::privacy_fingerprint_profileMode() &&
+      aOffscreenCanvas->ShouldResistFingerprinting(
           RFPTarget::EfficientCanvasRandomization)) {
     return ImageExtraction::EfficientRandomize;
   }

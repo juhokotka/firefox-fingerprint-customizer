@@ -182,7 +182,39 @@ export class ContainerEditor {
     if (!this._profile) {
       this._profile = lazy.FingerprintProfileStore.generateProfile();
     }
+    this._syncSelectsToProfile();
     this._updateProfileSummary();
+  }
+
+  _syncSelectsToProfile() {
+    if (!this._profile) {
+      return;
+    }
+    let types = lazy.FingerprintProfileStore.getAvailableDeviceTypes();
+    let type = this._profile.device?.type || "";
+    if (type === "MacBook") {
+      type = "Mac";
+    }
+    if (!types.includes(type)) {
+      let name = (this._profile.device?.name || "").toLowerCase();
+      if (name.startsWith("mac")) {
+        type = "Mac";
+      } else if (name.startsWith("linux")) {
+        type = "Linux";
+      } else if (name.startsWith("windows")) {
+        type = "Windows";
+      } else {
+        type = "";
+      }
+    }
+    this._deviceSelect.value = type;
+
+    let country = this._profile.location?.country || "";
+    let countries =
+      lazy.FingerprintProfileStore.getAvailableCountries();
+    this._countrySelect.value = countries.some(c => c.country === country)
+      ? country
+      : "";
   }
 
   _regenerateProfile() {
@@ -192,6 +224,7 @@ export class ContainerEditor {
       deviceType,
       country,
     });
+    this._syncSelectsToProfile();
     this._updateProfileSummary();
   }
 

@@ -178,7 +178,7 @@ A website running JavaScript and reading standard Web APIs; a passive network ob
 3. `FingerprintProfileStore.generateProfile()` creates a 3-layer profile:
    - **Device** — picked from `DEVICE_DATABASE`, applying the built-in vs. external screen policy.
    - **Location** — picked from `LOCATION_DATABASE`.
-   - **Noise** — fresh Canvas, WebGL and Text seeds.
+   - **Noise** — fresh Canvas and Text seeds.
 4. The profile is persisted to disk (`containers.json` + profile store).
 
 ### 2. Profile sync (parent → content process)
@@ -200,7 +200,7 @@ In Privacy Mode, `nsRFPService::ShouldResistFingerprinting()` returns `true` for
 | `navigator.languages` | `Navigator.cpp` | `profile.location.languages` |
 | `screen.width/height` | `nsScreen.cpp` | `profile.device.screen` |
 | `Canvas.toDataURL()` | `nsCanvasRenderingContext2D.cpp` | `profile.noise.canvasSeed` |
-| `WebGL.getParameter()` | `ClientWebGLContext.cpp` | `profile.noise.webglSeed` |
+| `WebGL.getParameter()` | `ClientWebGLContext.cpp` | `profile.device.webglVendor` / `webglRenderer` |
 | `CanvasRenderingContext2D.measureText()` | `gfxHarfBuzzShaper.cpp` | `profile.noise.textSeed` + OS metric DB |
 | `Element.getBoundingClientRect()` | `gfxHarfBuzzShaper.cpp` | `profile.noise.textSeed` + OS metric DB |
 | `Element.offsetWidth` | `gfxHarfBuzzShaper.cpp` | `profile.noise.textSeed` + OS metric DB |
@@ -283,13 +283,12 @@ The HTTP **`Accept-Language`** header is generated from the profile's language l
 
 <details>
 
-<summary>Randomized Canvas / WebGL / Text seeds (click to expand)</summary>
+<summary>Randomized Canvas / Text seeds (click to expand)</summary>
 
-- **Canvas Seed** — persistent per-container seed injected into `toDataURL()` / `getImageData()` output.
-- **WebGL Seed** — persistent per-container seed injected into WebGL rendering.
+- **Canvas Seed** — persistent per-container seed injected into `toDataURL()` / `getImageData()` output. WebGL readback (`readPixels()` and canvas extraction) is randomized from the same browsing-session key, so GPU pixels get the same per-container treatment.
 - **Text Seed** — persistent per-container seed injected into glyph advance widths at the HarfBuzz shaping layer, perturbing `measureText()`, `getBoundingClientRect()`, `offsetWidth` and all text-metric surfaces simultaneously and consistently.
 - Seeds are **stable across sessions** (persisted to disk) and are not intended as cross-site identifiers.
-- Reuses RFP's existing `RandomizePixels` / `GenerateKey` infrastructure, bucketed by `OriginAttributes`.
+- Reuses RFP's existing `RandomizePixels` / `GenerateKey` infrastructure, bucketed by `OriginAttributes`; the browsing-session key is derived from the Canvas Seed.
 
 </details>
 
@@ -374,19 +373,16 @@ Switch instantly via the **container button** next to the URL bar.
 
 | Preference | Default | Description |
 | --- | --- | --- |
-| `privacy.browser.containerMode` | `false` | Master switch for Privacy Mode |
+| `privacy.browser.containerMode` | `true` | Master switch for Privacy Mode |
 | `privacy.userContext.enabled` | `false` | Enable Firefox container tabs |
 | `privacy.userContext.ui.enabled` | `false` | Show container UI in the URL bar |
 | `privacy.fingerprint.profileMode` | `false` | Enable per-container fingerprint spoofing |
 | `privacy.userContext.newTabContainerOnLeftClick.enabled` | `false` | Left-click new-tab button opens container menu |
 
-To enable Privacy Mode, set these in `about:config`:
+Privacy Mode is on by default. At startup the browser enables the container UI, selects or creates a container, generates its fingerprint profile if needed, and turns on per-container profile mode. To turn it off:
 
 ```text
-privacy.browser.containerMode         = true
-privacy.userContext.enabled           = true
-privacy.userContext.ui.enabled        = true
-privacy.fingerprint.profileMode       = true
+privacy.browser.containerMode = false
 ```
 
 `privacy.userContext.newTabContainerOnLeftClick.enabled` is optional. Other product-level defaults — data submission, telemetry, experiments, recommendations and AI surfaces — live in the `Privacy Browser: downstream defaults` block at the end of `browser/app/profile/firefox.js`.

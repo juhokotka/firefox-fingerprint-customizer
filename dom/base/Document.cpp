@@ -331,6 +331,7 @@
 #include "nsContentCreatorFunctions.h"
 #include "nsContentPermissionHelper.h"
 #include "nsContentSecurityUtils.h"
+#include "FingerprintProfileMode.h"
 #include "nsContentUtils.h"
 #include "nsCoord.h"
 #include "nsCycleCollectionNoteChild.h"
@@ -18598,8 +18599,26 @@ bool Document::RecomputeResistFingerprinting(bool aForceRefreshRTPCallerType) {
     // We still preserve the behavior in the fallback case. But, it means there
     // might be some cases we haven't considered yet and we need to investigate
     // them.
-    mShouldResistFingerprinting = nsContentUtils::ShouldResistFingerprinting(
-        mChannel, RFPTarget::IsAlwaysEnabledForPrecompute);
+    bool isPrivate = IsInPrivateBrowsing();
+    uint32_t userContextId = 0;
+    if (BrowsingContext* bc = GetBrowsingContext()) {
+      userContextId = bc->OriginAttributesRef().mUserContextId;
+    } else if (nsIPrincipal* principal = NodePrincipal()) {
+      userContextId = principal->OriginAttributesRef().mUserContextId;
+    }
+    if (nsRFPService::IsProfileModeEnabled() &&
+        !nsRFPService::IsRFPPrefEnabled(isPrivate)) {
+      // Profile mode: UC0 documents are stock Firefox; container documents
+      // stay protected (mirrors ShouldResistFingerprintingForOA).
+      mShouldResistFingerprinting =
+          !IsProfileProtectionDisabledForUserContext(isPrivate,
+                                                     userContextId) &&
+          nsRFPService::IsRFPEnabledFor(
+              isPrivate, RFPTarget::IsAlwaysEnabledForPrecompute, Nothing());
+    } else {
+      mShouldResistFingerprinting = nsContentUtils::ShouldResistFingerprinting(
+          mChannel, RFPTarget::IsAlwaysEnabledForPrecompute);
+    }
     mOverriddenFingerprintingSettings.reset();
   }
 
@@ -18617,8 +18636,26 @@ bool Document::RecomputeResistFingerprinting(bool aForceRefreshRTPCallerType) {
 }
 
 bool Document::ShouldResistFingerprinting(RFPTarget aTarget) const {
+  bool isPrivate = IsInPrivateBrowsing();
+  uint32_t userContextId = 0;
+  if (BrowsingContext* bc = GetBrowsingContext()) {
+    userContextId = bc->OriginAttributesRef().mUserContextId;
+  } else if (nsIPrincipal* principal = NodePrincipal()) {
+    userContextId = principal->OriginAttributesRef().mUserContextId;
+  }
+  if (IsProfileProtectionDisabledForUserContext(isPrivate, userContextId)) {
+    return false;
+  }
+  if (nsRFPService::IsProfileModeEnabled() &&
+      !nsRFPService::IsRFPPrefEnabled(isPrivate)) {
+    // In Profile mode (RFP off) mShouldResistFingerprinting is precomputed for
+    // IsAlwaysEnabledForPrecompute and can be false; do not let that mask
+    // Profile-whitelisted targets (e.g. CSSResolution) for containers.
+    return nsRFPService::IsRFPEnabledFor(isPrivate, aTarget,
+                                         mOverriddenFingerprintingSettings);
+  }
   return mShouldResistFingerprinting &&
-         nsRFPService::IsRFPEnabledFor(this->IsInPrivateBrowsing(), aTarget,
+         nsRFPService::IsRFPEnabledFor(isPrivate, aTarget,
                                        mOverriddenFingerprintingSettings);
 }
 

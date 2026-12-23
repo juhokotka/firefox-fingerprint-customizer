@@ -3627,8 +3627,20 @@ void BrowsingContext::DidSet(FieldIndex<IDX_LanguageOverride>,
         if (languageOverride.IsEmpty()) {
           JS::SetRealmLocaleOverride(realm, nullptr);
         } else {
-          JS::SetRealmLocaleOverride(
-              realm, PromiseFlatCString(languageOverride).get());
+          // languageOverride may be a comma-separated list; realm locale
+          // override requires a single language tag (first language).
+          nsCString localeTag(languageOverride);
+          int32_t commaIdx = localeTag.FindChar(',');
+          if (commaIdx >= 0) {
+            localeTag.Truncate(commaIdx);
+          }
+          localeTag.Trim(" \t");
+          if (localeTag.IsEmpty()) {
+            JS::SetRealmLocaleOverride(realm, nullptr);
+          } else {
+            JS::SetRealmLocaleOverride(
+                realm, PromiseFlatCString(localeTag).get());
+          }
         }
 
         if (Navigator* navigator = window->Navigator()) {

@@ -24,6 +24,7 @@
 #include "mozilla/RandomNum.h"
 #include "mozilla/ResultVariant.h"
 #include "mozilla/ScopeExit.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StaticPrefs_webgl.h"
 #include "mozilla/dom/BufferSourceBinding.h"
 #include "mozilla/dom/CanvasRenderingContextHelper.h"
@@ -2467,46 +2468,53 @@ void ClientWebGLContext::GetParameter(JSContext* cx, GLenum pname,
     // Reach the owning BrowsingContext from either path so the per-container
     // profile/fallback is applied even when mCanvasElement is null.
     dom::BrowsingContext* bc = nullptr;
+    uint32_t userContextId = 0;
     if (mCanvasElement) {
       if (dom::Document* doc = mCanvasElement->OwnerDoc()) {
         bc = doc->GetBrowsingContext();
       }
+      if (bc) {
+        userContextId = bc->OriginAttributesRef().mUserContextId;
+      }
     } else if (mOffscreenCanvas) {
+      // OffscreenCanvas::GetUserContextId() handles both a main-thread
+      // OffscreenCanvas (from its relevant window) and a worker-owned one
+      // (from the WorkerPrivate origin attributes). The worker case has no
+      // BrowsingContext, so do not require one to read the Profile.
+      userContextId = mOffscreenCanvas->GetUserContextId();
       nsIGlobalObject* global = mOffscreenCanvas->GetRelevantGlobal();
       if (nsCOMPtr<nsPIDOMWindowInner> win = do_QueryInterface(global)) {
         bc = win->GetBrowsingContext();
       }
     }
-    if (bc) {
-      uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-      if (userContextId != 0) {
-        if (dom::WindowGlobalChild::GetProfileForUserContextId(
-                userContextId, &profileStorage) &&
-            profileStorage.device().isSome()) {
-          profileDevice = &profileStorage.device().ref();
-        }
-        // Fallback: profile IPC may not have arrived yet. Use the
-        // BrowsingContext's customUserAgent (synced field) to infer
-        // the target OS and provide matching WebGL strings.
-        if (!profileDevice) {
-          nsAutoCString ua8;
-          bc->GetCustomUserAgent(ua8);
-          if (ua8.Find("Macintosh") != kNotFound) {
-            fallbackVendor.AssignLiteral("Apple");
-            fallbackRenderer.AssignLiteral("Apple M1");
-            hasFallback = true;
-          } else if (ua8.Find("Windows NT") != kNotFound) {
-            fallbackVendor.AssignLiteral("Google Inc. (Intel)");
-            fallbackRenderer.AssignLiteral(
-                "ANGLE (Intel, Intel(R) UHD Graphics Direct3D11"
-                " vs_5_0 ps_5_0, D3D11)");
-            hasFallback = true;
-          } else if (ua8.Find("Linux") != kNotFound) {
-            fallbackVendor.AssignLiteral("Intel");
-            fallbackRenderer.AssignLiteral(
-                "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)");
-            hasFallback = true;
-          }
+    if (userContextId != 0 &&
+        StaticPrefs::privacy_fingerprint_profileMode()) {
+      if (dom::WindowGlobalChild::GetProfileForUserContextId(
+              userContextId, &profileStorage) &&
+          profileStorage.device().isSome()) {
+        profileDevice = &profileStorage.device().ref();
+      }
+      // Fallback: profile IPC may not have arrived yet. Use the
+      // BrowsingContext's customUserAgent (synced field) to infer
+      // the target OS and provide matching WebGL strings.
+      if (!profileDevice && bc) {
+        nsAutoCString ua8;
+        bc->GetCustomUserAgent(ua8);
+        if (ua8.Find("Macintosh") != kNotFound) {
+          fallbackVendor.AssignLiteral("Apple");
+          fallbackRenderer.AssignLiteral("Apple M1");
+          hasFallback = true;
+        } else if (ua8.Find("Windows NT") != kNotFound) {
+          fallbackVendor.AssignLiteral("Google Inc. (Intel)");
+          fallbackRenderer.AssignLiteral(
+              "ANGLE (Intel, Intel(R) UHD Graphics Direct3D11"
+              " vs_5_0 ps_5_0, D3D11)");
+          hasFallback = true;
+        } else if (ua8.Find("Linux") != kNotFound) {
+          fallbackVendor.AssignLiteral("Intel");
+          fallbackRenderer.AssignLiteral(
+              "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)");
+          hasFallback = true;
         }
       }
     }

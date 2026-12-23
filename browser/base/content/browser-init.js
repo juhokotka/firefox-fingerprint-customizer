@@ -832,8 +832,12 @@ var gBrowserInit = {
                 (extraClass ? " " + extraClass : "");
               row.setAttribute("role", "button");
               row.setAttribute("tabindex", "0");
-              // Keep keyboard activation in sync with the click handler.
+              // Keep keyboard activation in sync with the click handler. Ignore
+              // keydowns bubbling from nested controls (e.g. the edit button).
               row.addEventListener("keydown", event => {
+                if (event.target !== row) {
+                  return;
+                }
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
                   row.click();
@@ -1015,9 +1019,10 @@ var gBrowserInit = {
               Services.prefs.setIntPref("privacy.browser.selectedUserContextId", 0);
 
               // Mirror container switching: every identity switch lands you
-              // in a new tab of the new identity.  Old container tabs stay
-              // open and keep their fingerprints, so the mismatch UI rings
-              // them instead.
+              // in a new tab of the new identity. Old container tabs stay
+              // open (with storage isolation) but the profileMode observer
+              // clears their active Profile/BC overrides, so they present the
+              // host fingerprint like normal tabs; the mismatch UI rings them.
               if (wasActive) {
                 let newTab = gBrowser.addTrustedTab(BROWSER_NEW_TAB_URL);
                 gBrowser.selectedTab = newTab;
@@ -1352,8 +1357,11 @@ var gBrowserInit = {
       // Re-push all container profiles to content processes.  The C++
       // ParentProfileCache is in-memory only and starts empty on every
       // browser launch, so we must repopulate it by calling updateProfile
-      // on each open container tab's WindowGlobalParent.
-      ContainerProfileSync.syncAll();
+      // on each open container tab's WindowGlobalParent. In Normal Mode
+      // (profileMode off) container tabs must not receive profiles.
+      if (Services.prefs.getBoolPref("privacy.fingerprint.profileMode", false)) {
+        ContainerProfileSync.syncAll();
+      }
 
       // Add identity badges to tabs restored before this listener existed,
       // plus a delayed catch-up for late session-restore tabs.
@@ -1364,10 +1372,24 @@ var gBrowserInit = {
       // etc.), push the profile to its content process.
       gBrowser.tabContainer.addEventListener("TabOpen", function(event) {
         let tab = event.target;
-        if (tab.userContextId && tab.userContextId !== 0) {
+        if (Services.prefs.getBoolPref("privacy.fingerprint.profileMode", false) &&
+            tab.userContextId && tab.userContextId !== 0) {
           ContainerProfileSync.syncToTab(tab);
         }
         ContainerStatusUI.updateTabBadges();
+      });
+
+      // Lazily restored session tabs have no browser at TabOpen time; when
+      // the browser/document is finally created SessionStore fires
+      // SSTabRestoring (bubbling) on the tab. Sync ProfileArgs + BC overrides
+      // then so the restored tab has the right language/timezone/UA overrides
+      // before its content loads.
+      gBrowser.tabContainer.addEventListener("SSTabRestoring", function(event) {
+        let tab = event.target;
+        if (Services.prefs.getBoolPref("privacy.fingerprint.profileMode", false) &&
+            tab.userContextId && tab.userContextId !== 0) {
+          ContainerProfileSync.syncToTab(tab);
+        }
       });
     } catch (e) {
       console.error("[ContainerButton] Init error:", e);

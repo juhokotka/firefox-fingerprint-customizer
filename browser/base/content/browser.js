@@ -1636,10 +1636,9 @@ var ContainerStatusUI = {
     // browser-level identity, in EITHER direction:
     //   - a persona is active but the tab lives in another container (or is
     //     a normal tab), and
-    //   - Normal Mode is on but the tab still belongs to a container and
-    //     keeps presenting that container's fingerprint — its
-    //     BrowsingContext overrides survive the mode switch, and syncAll()
-    //     re-pushes container profiles on startup regardless of mode.
+    //   - Normal Mode is on but the tab still belongs to a container (it is
+    //     storage-isolated in that container, while presenting the host
+    //     fingerprint like a normal tab).
     let mismatch = tabUcId !== browserUcId;
     return { containerMode, activeUcId, browserUcId, persona, tab, tabUcId,
              tabIdentity, mismatch };
@@ -1825,7 +1824,7 @@ var ContainerStatusUI = {
     }
   },
 
-  // Ghost badge: marks a normal (non-container) tab while Privacy Mode is on.
+  // Ghost badge: marks a normal (non-container) tab while a persona is active.
   _ensureGhostBadge(tab) {
     let badge = tab.querySelector(".tab-container-badge");
     if (!badge) {
@@ -2020,6 +2019,18 @@ var ContainerProfileSync = {
         return;
       }
 
+      // The BrowsingContext overrides are per-context, so they must be applied
+      // even when the parent-side Profile cache already covers the new tab.
+      this._applyOverrides(bc, profile);
+
+      // When the parent-side cache already holds this container's Profile,
+      // WindowGlobalParent::Init() replays it with isInitialSync=true, which
+      // skips the process-wide font cache flush/reflow. Pushing again here
+      // would send a non-initial update and defeat that optimization.
+      if (FingerprintProfileStore.isParentCachePrimed(ucId)) {
+        return;
+      }
+
       console.log(`[CPS] syncToTab: pushing profile. device=${profile.device?.name}, ua=${profile.device?.userAgent?.substring(0, 60)}`);
       this._pushProfile(bc, profile);
     } catch (e) {
@@ -2033,10 +2044,14 @@ var ContainerProfileSync = {
     // nsHttpHandler, ICU, etc. — independent of the ProfileArgs IPC cache.
     this._applyOverrides(bc, profile);
 
+    let userContextId = bc.top?.originAttributes?.userContextId;
     try {
       let wgp = bc.currentWindowGlobal;
       if (wgp) {
         wgp.updateProfile(profile);
+        if (userContextId) {
+          FingerprintProfileStore.markParentCachePrimed(userContextId);
+        }
         console.log("[CPS] _pushProfile: updateProfile sent to WGP");
         return;
       }
@@ -2050,10 +2065,22 @@ var ContainerProfileSync = {
       let attempts = 0;
       let timer = setInterval(() => {
         attempts++;
+        if (
+          userContextId &&
+          FingerprintProfileStore.isParentCachePrimed(userContextId)
+        ) {
+          // A window-global observer already primed the parent cache and sent
+          // the initial update; avoid a duplicate non-initial update.
+          clearInterval(timer);
+          return;
+        }
         try {
           let wgp = bc.currentWindowGlobal;
           if (wgp) {
             wgp.updateProfile(profile);
+            if (userContextId) {
+              FingerprintProfileStore.markParentCachePrimed(userContextId);
+            }
             console.log(`[CPS] _pushProfile: updateProfile sent on retry ${attempts}`);
             clearInterval(timer);
             return;
@@ -2086,38 +2113,35 @@ var ContainerProfileSync = {
     let applied = [];
 
     if (location) {
-      if (location.languages?.length) {
-        try {
-          top.languageOverride = location.languages.join(",");
-          applied.push(`lang=${location.languages.join(",")}`);
-        } catch (e) { console.error("[ContainerProfileSync] languageOverride:", e); }
-      }
-      if (location.timezone) {
-        try {
-          top.timezoneOverride = location.timezone;
-          applied.push(`tz=${location.timezone}`);
-        } catch (e) { console.error("[ContainerProfileSync] timezoneOverride:", e); }
-      }
+      try {
+        let langs = location.languages?.length
+          ? location.languages.join(",")
+          : "";
+        top.languageOverride = langs;
+        applied.push(`lang=${langs}`);
+      } catch (e) { console.error("[ContainerProfileSync] languageOverride:", e); }
+      try {
+        let tz = location.timezone || "";
+        top.timezoneOverride = tz;
+        applied.push(`tz=${tz}`);
+      } catch (e) { console.error("[ContainerProfileSync] timezoneOverride:", e); }
     }
     if (device) {
-      if (device.userAgent) {
-        try {
-          top.customUserAgent = device.userAgent;
-          applied.push(`ua=${device.userAgent.substring(0, 40)}...`);
-        } catch (e) { console.error("[ContainerProfileSync] customUserAgent:", e); }
-      }
-      if (device.platform) {
-        try {
-          top.customPlatform = device.platform;
-          applied.push(`platform=${device.platform}`);
-        } catch (e) { console.error("[ContainerProfileSync] customPlatform:", e); }
-      }
-      if (device.oscpu) {
-        try {
-          top.customOscpu = device.oscpu;
-          applied.push(`oscpu=${device.oscpu}`);
-        } catch (e) { console.error("[ContainerProfileSync] customOscpu:", e); }
-      }
+      try {
+        let ua = device.userAgent || "";
+        top.customUserAgent = ua;
+        applied.push(`ua=${ua.substring(0, 40)}...`);
+      } catch (e) { console.error("[ContainerProfileSync] customUserAgent:", e); }
+      try {
+        let platform = device.platform || "";
+        top.customPlatform = platform;
+        applied.push(`platform=${platform}`);
+      } catch (e) { console.error("[ContainerProfileSync] customPlatform:", e); }
+      try {
+        let oscpu = device.oscpu || "";
+        top.customOscpu = oscpu;
+        applied.push(`oscpu=${oscpu}`);
+      } catch (e) { console.error("[ContainerProfileSync] customOscpu:", e); }
     }
     console.log(`[CPS] _applyOverrides: applied [${applied.join(", ")}]`);
   },

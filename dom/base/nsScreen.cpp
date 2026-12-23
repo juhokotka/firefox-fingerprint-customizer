@@ -5,6 +5,7 @@
 #include "nsScreen.h"
 
 #include "mozilla/GeckoBindings.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/BrowsingContextBinding.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/DocumentInlines.h"
@@ -39,7 +40,8 @@ bool GetProfileDeviceForWindow(nsPIDOMWindowInner* aWindow,
     return false;
   }
   uint32_t userContextId = bc->OriginAttributesRef().mUserContextId;
-  if (userContextId == 0) {
+  if (userContextId == 0 ||
+      !StaticPrefs::privacy_fingerprint_profileMode()) {
     return false;
   }
   ProfileArgs profile;

@@ -9,6 +9,7 @@
 #include <sys/types.h>  // for int32_t
 
 #include "mozilla/RefPtr.h"  // for RefPtr
+#include "mozilla/UniquePtr.h"
 #include "nsCoord.h"         // for nscoord
 #include "nsFont.h"          // for nsFont
 #include "nsISupports.h"     // for NS_INLINE_DECL_REFCOUNTING
@@ -294,6 +295,10 @@ class nsFontMetrics final {
   gfxFontGroup* GetThebesFontGroup() const { return mFontGroup; }
   gfxUserFontSet* GetUserFontSet() const;
 
+  // Returns Profile-spoofed vertical metrics for this container, or the host
+  // font metrics when no Profile / non-container context applies.
+  decltype(auto) GetThebesMetrics(FontOrientation aOrientation) const;
+
   int32_t AppUnitsPerDevPixel() const { return mP2A; }
 
 #ifdef XP_WIN
@@ -332,6 +337,12 @@ class nsFontMetrics final {
   bool mTextRunRTL;
   bool mVertical;
   mozilla::StyleTextOrientation mTextOrientation;
+
+  // Per-orientation cache of Profile-spoofed metrics (indexed by
+  // FontOrientation). Defined in the .cpp to avoid a header dependency cycle
+  // with gfxFont.h. Invalidated when the container's Profile epoch changes.
+  struct SpoofedMetricsSlot;
+  mutable mozilla::UniquePtr<SpoofedMetricsSlot[]> mSpoofedMetrics;
 };
 
 #endif /* NSFONTMETRICS_H_ */

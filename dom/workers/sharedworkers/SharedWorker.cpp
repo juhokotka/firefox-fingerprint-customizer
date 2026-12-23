@@ -18,6 +18,9 @@
 #include "mozilla/dom/RemoteWorkerTypes.h"
 #include "mozilla/dom/SharedWorkerBinding.h"
 #include "mozilla/dom/SharedWorkerChild.h"
+#include "mozilla/dom/WindowGlobalChild.h"
+#include "mozilla/dom/WindowGlobalParent.h"
+#include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/dom/TrustedTypeUtils.h"
 #include "mozilla/dom/TrustedTypesConstants.h"
 #include "mozilla/dom/WorkerBinding.h"
@@ -30,6 +33,7 @@
 #include "mozilla/net/CookieJarSettings.h"
 #include "nsGlobalWindowInner.h"
 #include "nsPIDOMWindow.h"
+#include "nsXULAppAPI.h"
 
 #ifdef XP_WIN
 #  undef PostMessage
@@ -264,6 +268,24 @@ already_AddRefed<SharedWorker> SharedWorker::Constructor(
         loadInfo.mOverriddenFingerprintingSettings.ref());
   }
 
+  Maybe<ProfileArgs> profileArg;
+  uint32_t userContextId =
+      loadInfo.mPrincipal
+          ? loadInfo.mPrincipal->OriginAttributesRef().mUserContextId
+          : 0;
+  if (userContextId != 0 &&
+      StaticPrefs::privacy_fingerprint_profileMode()) {
+    ProfileArgs profile;
+    bool found =
+        XRE_IsParentProcess()
+            ? WindowGlobalParent::GetCachedProfile(userContextId, &profile)
+            : WindowGlobalChild::GetProfileForUserContextId(userContextId,
+                                                            &profile);
+    if (found) {
+      profileArg.emplace(profile);
+    }
+  }
+
   RemoteWorkerData remoteWorkerData(
       nsString(*compliantString), baseURL, resolvedScriptURL, aOptions,
       loadingPrincipalInfo, principalInfo, partitionedPrincipalInfo,
@@ -277,7 +299,7 @@ already_AddRefed<SharedWorker> SharedWorker::Constructor(
       void_t() /* OptionalServiceWorkerData */, agentClusterId,
       RemoteType(RemoteType::Kind::WebContent) /* ignored */,
       loadInfo.mLanguageOverrideLocale, loadInfo.mLanguageOverride.Clone(),
-      loadInfo.mTimezoneOverride);
+      loadInfo.mTimezoneOverride, profileArg);
 
   PSharedWorkerChild* pActor = actorChild->SendPSharedWorkerConstructor(
       remoteWorkerData, loadInfo.mWindowID, portIdentifier.release());

@@ -158,6 +158,22 @@ class gfxTextFingerprint {
                                         float aFontSize,
                                         VerticalMetrics& aOut);
 
+  /**
+   * Compute the spoofed advance width (in device pixels) for a single
+   * codepoint on a font entry, applying the same Layer 1 (target-OS metric
+   * substitution, normal style only) and Layer 2 (per-container design-unit
+   * residual) logic as the HarfBuzz shaper. Used by text paths that bypass
+   * the shaper, such as the simple space-glyph fast path.
+   *
+   * Returns aHostAdvancePx unchanged when no Profile state is registered.
+   */
+  static float GetSpoofedAdvancePx(uint32_t aUserContextId,
+                                   const nsACString& aFontFamily,
+                                   const nsACString& aEntryName,
+                                   uint32_t aCodepoint, uint32_t aHostUnitsPerEm,
+                                   bool aNormalStyle, uint32_t aStyleSalt,
+                                   float aFontSizePx, float aHostAdvancePx);
+
  private:
   gfxTextFingerprint() = delete;
 };

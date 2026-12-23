@@ -12,6 +12,7 @@
 #include "mozilla/OriginTrials.h"
 #include "mozilla/dom/OffThreadCSPContext.h"
 #include "mozilla/ipc/PBackgroundSharedTypes.h"
+#include "FingerprintProfileMode.h"
 #include "nsRFPService.h"
 
 class nsPIDOMWindowInner;
@@ -87,6 +88,10 @@ class WorkletImpl {
   bool IsSharedMemoryAllowed() const { return mSharedMemoryAllowed; }
   bool IsSystemPrincipal() const { return mPrincipal->IsSystemPrincipal(); }
   bool ShouldResistFingerprinting(RFPTarget aTarget) const {
+    if (IsProfileProtectionDisabledForUserContext(
+            mIsPrivateBrowsing, OriginAttributesRef().mUserContextId)) {
+      return false;
+    }
     return mShouldResistFingerprinting &&
            nsRFPService::IsRFPEnabledFor(mIsPrivateBrowsing, aTarget,
                                          mOverriddenFingerprintingSettings);

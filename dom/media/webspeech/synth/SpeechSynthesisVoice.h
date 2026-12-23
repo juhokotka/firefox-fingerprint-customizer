@@ -40,12 +40,22 @@ class SpeechSynthesisVoice final : public nsISupports, public nsWrapperCache {
 
   bool Default() const;
 
+  // profileMode: create a synthetic target-OS voice entry whose metadata does
+  // not live in the host nsSynthVoiceRegistry (avoids leaking host Mac voices).
+  void InitSynthetic(const nsAString& aName, const nsAString& aLang,
+                     bool aLocalService, bool aIsDefault);
+
  private:
   virtual ~SpeechSynthesisVoice();
 
   nsCOMPtr<nsISupports> mParent;
 
   nsString mUri;
+  bool mSynthetic = false;
+  nsString mSynthName;
+  nsString mSynthLang;
+  bool mSynthLocalService = true;
+  bool mSynthDefault = false;
 };
 
 }  // namespace mozilla::dom

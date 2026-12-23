@@ -21,7 +21,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     let userContextId = params.userContextId;
     let host = document.getElementById("detailedEditorHost");
 
-    buildEditor(host, profile, userContextId);
+    if (profile) {
+      // Work on a clone so every edit (including the reroll buttons) is
+      // discarded when the dialog is cancelled.
+      profile = Cu.cloneInto(profile, {});
+      params.profile = profile;
+      buildEditor(host, profile, userContextId);
+    }
   } catch (e) {
     console.error("fingerprint-detailed-editor: failed to render:", e);
     Cu.reportError(e);
@@ -33,35 +39,32 @@ window.addEventListener("DOMContentLoaded", async () => {
 function buildEditor(host, profile, userContextId) {
   let doc = host.ownerDocument;
 
+  let deviceTypes = lazy.FingerprintProfileStore.getAvailableDeviceTypes();
+  let currentType = resolveDeviceType(profile, deviceTypes);
+  let typeSelect = buildSelect(
+    doc,
+    "deviceType",
+    deviceTypes.map(type => ({ value: type, label: type })),
+    currentType
+  );
+  let variantSelect = buildSelect(
+    doc,
+    "deviceVariant",
+    getVariantNamesForType(currentType).map(name => ({
+      value: name,
+      label: name,
+    })),
+    profile.device?.name
+  );
+
   let container = doc.createElementNS(HTML_NS, "div");
   container.className = "detailed-fingerprint-editor";
 
   // Section: Device
   container.appendChild(
     buildSection(doc, "fingerprint-editor-section-device", [
-      buildRow(
-        doc,
-        "fingerprint-editor-device-type",
-        buildSelect(
-          doc,
-          "deviceType",
-          lazy.FingerprintProfileStore.getAvailableDeviceTypes().map(type => ({
-            value: type,
-            label: type,
-          })),
-          profile.device?.name
-        )
-      ),
-      buildRow(
-        doc,
-        "fingerprint-editor-device-variant",
-        buildSelect(
-          doc,
-          "deviceVariant",
-          getAllVariantNames().map(name => ({ value: name, label: name })),
-          profile.device?.name
-        )
-      ),
+      buildRow(doc, "fingerprint-editor-device-type", typeSelect),
+      buildRow(doc, "fingerprint-editor-device-variant", variantSelect),
       buildRow(
         doc,
         "fingerprint-editor-platform",
@@ -246,11 +249,6 @@ function buildEditor(host, profile, userContextId) {
       ),
       buildRow(
         doc,
-        "fingerprint-editor-webgl-seed",
-        buildTextarea(doc, "webglSeed", toHex(noise.webglSeed))
-      ),
-      buildRow(
-        doc,
         "fingerprint-editor-text-seed",
         buildTextarea(doc, "textSeed", toHex(noise.textSeed))
       ),
@@ -328,13 +326,47 @@ function buildEditor(host, profile, userContextId) {
 
   host.appendChild(container);
 
-  function reroll(method) {
-    if (!userContextId) {
+  // Wire device selectors: choosing a type narrows the variant list, choosing
+  // a variant loads that device's full preset into the editable fields.
+  variantSelect.addEventListener("change", () => {
+    applyDeviceVariant(variantSelect.value);
+  });
+  typeSelect.addEventListener("change", () => {
+    let names = getVariantNamesForType(typeSelect.value);
+    replaceSelectOptions(doc, variantSelect, names);
+    if (names.length) {
+      variantSelect.value = names[0];
+      applyDeviceVariant(names[0]);
+    }
+  });
+
+  function applyDeviceVariant(variantName) {
+    if (!variantName || variantName === profile.device?.name) {
       return;
     }
-    let updated = lazy.FingerprintProfileStore[method](userContextId);
+    let generated = lazy.FingerprintProfileStore.generateProfile({
+      deviceVariant: variantName,
+    });
+    profile.device = generated.device;
+    profile.storage = generated.storage;
+    applyDeviceFields(container, generated.device, generated.storage);
+  }
+
+  function reroll(method) {
+    // Collect unsaved edits first so rerolling one layer keeps the others.
+    collectForm(container, profile);
+    let store = lazy.FingerprintProfileStore;
+    if (method === "rerollDevice") {
+      store.rerollProfileDevice(profile, {
+        deviceType: typeSelect.value || undefined,
+      });
+    } else if (method === "rerollLocation") {
+      store.rerollProfileLocation(profile);
+    } else if (method === "rerollNoise") {
+      store.rerollProfileNoise(profile);
+    }
     host.textContent = "";
-    buildEditor(host, updated, userContextId);
+    buildEditor(host, profile, userContextId);
   }
 }
 
@@ -449,18 +481,6 @@ function makeButton(doc, l10nId) {
   return button;
 }
 
-function getAllVariantNames() {
-  let names = [];
-  let types = lazy.FingerprintProfileStore.getAvailableDeviceTypes();
-  for (let type of types) {
-    let variants = lazy.FingerprintProfileStore.getDeviceVariants(type);
-    for (let v of variants) {
-      names.push(v.name);
-    }
-  }
-  return names;
-}
-
 // Handle Save button
 document.addEventListener("dialogaccept", () => {
   let params = window.arguments[0] || {};
@@ -469,67 +489,7 @@ document.addEventListener("dialogaccept", () => {
 
   // Collect all form values
   let form = document.querySelector(".detailed-fingerprint-editor");
-
-  profile.device.platform = getVal(form, "platform");
-  profile.device.userAgent = getVal(form, "userAgent");
-  profile.device.oscpu = getVal(form, "oscpu");
-  profile.device.appVersion = getVal(form, "appVersion");
-  profile.device.navigatorPlatform = getVal(form, "navigatorPlatform");
-  profile.device.hardwareConcurrency = parseInt(getVal(form, "hardwareConcurrency"), 10);
-  profile.device.maxTouchPoints = parseInt(getVal(form, "maxTouchPoints"), 10);
-  profile.device.doNotTrack = getVal(form, "doNotTrack");
-  profile.device.devicePixelRatio = parseFloat(getVal(form, "devicePixelRatio"));
-
-  profile.device.screen.width = parseInt(getVal(form, "screenWidth"), 10);
-  profile.device.screen.height = parseInt(getVal(form, "screenHeight"), 10);
-  profile.device.screen.availWidth = parseInt(getVal(form, "screenAvailWidth"), 10);
-  profile.device.screen.availHeight = parseInt(getVal(form, "screenAvailHeight"), 10);
-  profile.device.screen.pixelDepth = parseInt(getVal(form, "screenPixelDepth"), 10);
-  profile.device.screen.colorDepth = parseInt(getVal(form, "screenColorDepth"), 10);
-
-  profile.device.webglVendor = getVal(form, "webglVendor");
-  profile.device.webglRenderer = getVal(form, "webglRenderer");
-
-  profile.device.audioSampleRate = parseInt(getVal(form, "audioSampleRate"), 10);
-  profile.device.diskSizeGB = parseInt(getVal(form, "diskSizeGB"), 10);
-  profile.device.fontSet = getVal(form, "fontSet").split(",").map(s => s.trim()).filter(s => s);
-
-  // usage is not persisted: estimate().usage is per-origin and passed
-  // through unchanged, so a container-level constant would be a signal.
-  profile.storage = {
-    quota: parseInt(getVal(form, "storageQuota"), 10),
-  };
-
-  profile.location.country = getVal(form, "country");
-  profile.location.timezone = getVal(form, "timezone");
-  profile.location.language = getVal(form, "language");
-  profile.location.languages = getVal(form, "languages").split(",").map(s => s.trim()).filter(s => s);
-
-  // Parse hex seeds
-  let canvasHex = getVal(form, "canvasSeed");
-  if (canvasHex) {
-    profile.noise.canvasSeed = [];
-    for (let i = 0; i < canvasHex.length; i += 2) {
-      profile.noise.canvasSeed.push(parseInt(canvasHex.substr(i, 2), 16));
-    }
-  }
-  let webglHex = getVal(form, "webglSeed");
-  if (webglHex) {
-    profile.noise.webglSeed = [];
-    for (let i = 0; i < webglHex.length; i += 2) {
-      profile.noise.webglSeed.push(parseInt(webglHex.substr(i, 2), 16));
-    }
-  }
-  let textHex = getVal(form, "textSeed");
-  if (textHex) {
-    profile.noise.textSeed = [];
-    for (let i = 0; i < textHex.length; i += 2) {
-      profile.noise.textSeed.push(parseInt(textHex.substr(i, 2), 16));
-    }
-  }
-
-  profile.webrtcHideIP = form.querySelector('[name="webrtcHideIP"]').checked;
-  profile.geolocation = getVal(form, "geolocation");
+  collectForm(form, profile);
 
   // Save
   if (params.userContextId) {
@@ -542,7 +502,194 @@ document.addEventListener("dialogaccept", () => {
   }
 });
 
+function collectForm(form, profile) {
+  if (!form || !profile) {
+    return;
+  }
+  profile.device = profile.device || {};
+  let device = profile.device;
+  device.screen = device.screen || {};
+  profile.location = profile.location || {};
+  profile.noise = profile.noise || {};
+
+  device.platform = getVal(form, "platform");
+  device.userAgent = getVal(form, "userAgent");
+  device.oscpu = getVal(form, "oscpu");
+  device.appVersion = getVal(form, "appVersion");
+  device.navigatorPlatform = getVal(form, "navigatorPlatform");
+  device.hardwareConcurrency = parseInt(getVal(form, "hardwareConcurrency"), 10);
+  device.maxTouchPoints = parseInt(getVal(form, "maxTouchPoints"), 10);
+  device.doNotTrack = getVal(form, "doNotTrack");
+  device.devicePixelRatio = parseFloat(getVal(form, "devicePixelRatio"));
+
+  device.screen.width = parseInt(getVal(form, "screenWidth"), 10);
+  device.screen.height = parseInt(getVal(form, "screenHeight"), 10);
+  device.screen.availWidth = parseInt(getVal(form, "screenAvailWidth"), 10);
+  device.screen.availHeight = parseInt(getVal(form, "screenAvailHeight"), 10);
+  device.screen.pixelDepth = parseInt(getVal(form, "screenPixelDepth"), 10);
+  device.screen.colorDepth = parseInt(getVal(form, "screenColorDepth"), 10);
+
+  device.webglVendor = getVal(form, "webglVendor");
+  device.webglRenderer = getVal(form, "webglRenderer");
+
+  device.audioSampleRate = parseInt(getVal(form, "audioSampleRate"), 10);
+  device.diskSizeGB = parseInt(getVal(form, "diskSizeGB"), 10);
+  device.fontSet = getVal(form, "fontSet")
+    .split(",")
+    .map(s => s.trim())
+    .filter(s => s);
+
+  // usage is not persisted: estimate().usage is per-origin and passed
+  // through unchanged, so a container-level constant would be a signal.
+  profile.storage = {
+    quota: parseInt(getVal(form, "storageQuota"), 10),
+  };
+
+  profile.location.country = getVal(form, "country");
+  profile.location.timezone = getVal(form, "timezone");
+  profile.location.language = getVal(form, "language");
+  profile.location.languages = getVal(form, "languages")
+    .split(",")
+    .map(s => s.trim())
+    .filter(s => s);
+
+  // Parse hex seeds
+  let canvasHex = getVal(form, "canvasSeed");
+  if (canvasHex) {
+    let parsed = parseHexSeed(canvasHex);
+    if (parsed) {
+      profile.noise.canvasSeed = parsed;
+    } else {
+      console.error(
+        "fingerprint-detailed-editor: ignoring invalid canvasSeed hex"
+      );
+    }
+  }
+  let textHex = getVal(form, "textSeed");
+  if (textHex) {
+    let parsed = parseHexSeed(textHex);
+    if (parsed) {
+      profile.noise.textSeed = parsed;
+    } else {
+      console.error(
+        "fingerprint-detailed-editor: ignoring invalid textSeed hex"
+      );
+    }
+  }
+
+  let webrtcEl = form.querySelector('[name="webrtcHideIP"]');
+  if (webrtcEl) {
+    profile.webrtcHideIP = !!webrtcEl.checked;
+  }
+  profile.geolocation = getVal(form, "geolocation");
+}
+
+function setVal(form, name, value) {
+  let el = form.querySelector(`[name="${name}"]`);
+  if (!el) {
+    return;
+  }
+  let str = value === undefined || value === null ? "" : String(value);
+  if ("value" in el) {
+    el.value = str;
+  } else {
+    el.setAttribute("value", str);
+  }
+}
+
+function applyDeviceFields(form, device, storage) {
+  if (!device) {
+    return;
+  }
+  let screen = device.screen || {};
+  setVal(form, "platform", device.platform);
+  setVal(form, "userAgent", device.userAgent);
+  setVal(form, "oscpu", device.oscpu);
+  setVal(form, "appVersion", device.appVersion);
+  setVal(form, "navigatorPlatform", device.navigatorPlatform);
+  setVal(form, "hardwareConcurrency", device.hardwareConcurrency);
+  setVal(form, "maxTouchPoints", device.maxTouchPoints);
+  setVal(form, "doNotTrack", device.doNotTrack);
+  setVal(form, "devicePixelRatio", device.devicePixelRatio);
+  setVal(form, "diskSizeGB", device.diskSizeGB);
+  setVal(form, "screenWidth", screen.width);
+  setVal(form, "screenHeight", screen.height);
+  setVal(form, "screenAvailWidth", screen.availWidth);
+  setVal(form, "screenAvailHeight", screen.availHeight);
+  setVal(form, "screenPixelDepth", screen.pixelDepth);
+  setVal(form, "screenColorDepth", screen.colorDepth);
+  setVal(form, "webglVendor", device.webglVendor);
+  setVal(form, "webglRenderer", device.webglRenderer);
+  setVal(form, "audioSampleRate", device.audioSampleRate);
+  setVal(form, "fontSet", (device.fontSet || []).join(", "));
+  let quota = storage?.quota;
+  if (!quota && device.diskSizeGB) {
+    let diskBytes = device.diskSizeGB * 1024 * 1024 * 1024;
+    quota = Math.min(Math.floor(diskBytes * 0.10), 10 * 1024 * 1024 * 1024);
+  }
+  if (quota) {
+    setVal(form, "storageQuota", quota);
+  }
+}
+
+function resolveDeviceType(profile, deviceTypes) {
+  let device = profile.device || {};
+  if (device.type && deviceTypes.includes(device.type)) {
+    return device.type;
+  }
+  let name = (device.name || "").toLowerCase();
+  if (name.startsWith("mac")) {
+    return "Mac";
+  }
+  if (name.startsWith("linux")) {
+    return "Linux";
+  }
+  if (name.startsWith("windows")) {
+    return "Windows";
+  }
+  return deviceTypes[0] || "";
+}
+
+function getVariantNamesForType(deviceType) {
+  let store = lazy.FingerprintProfileStore;
+  let types = deviceType ? [deviceType] : store.getAvailableDeviceTypes();
+  let names = [];
+  for (let type of types) {
+    for (let variant of store.getDeviceVariants(type)) {
+      names.push(variant.name);
+    }
+  }
+  return names;
+}
+
+function replaceSelectOptions(doc, select, names) {
+  select.textContent = "";
+  for (let name of names) {
+    let option = doc.createElementNS(HTML_NS, "moz-option");
+    option.setAttribute("value", name);
+    option.setAttribute("label", name);
+    select.appendChild(option);
+  }
+}
+
 function getVal(form, name) {
   let el = form.querySelector(`[name="${name}"]`);
   return el ? el.value : "";
+}
+
+// Parse a hex string into byte values. Returns null for empty input (leave
+// the seed unchanged) and undefined for malformed input.
+function parseHexSeed(aHex) {
+  let cleaned = String(aHex).replace(/\s+/g, "");
+  if (!cleaned) {
+    return null;
+  }
+  if (cleaned.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(cleaned)) {
+    return undefined;
+  }
+  let out = [];
+  for (let i = 0; i < cleaned.length; i += 2) {
+    out.push(parseInt(cleaned.slice(i, i + 2), 16));
+  }
+  return out;
 }

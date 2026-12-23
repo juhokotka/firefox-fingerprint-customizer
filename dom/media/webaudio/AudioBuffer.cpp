@@ -401,6 +401,50 @@ void AudioBuffer::CopyToChannel(JSContext* aJSContext,
   });
 }
 
+void AudioBuffer::ApplyOfflineFingerprintNoise(JSContext* aJSContext,
+                                               uint64_t aSeed) {
+  if (aSeed == 0 || !aJSContext) {
+    return;
+  }
+  // Materialize independent JS Float32Arrays from mSharedChannels first so we
+  // never touch shared underlying audio buffers; subsequent getChannelData()
+  // calls return these exact same arrays.
+  if (!RestoreJSChannelData(aJSContext)) {
+    return;
+  }
+  JS::AutoCheckCannotGC nogc;
+  uint64_t state = aSeed;
+  auto nextRand = [&]() -> uint64_t {
+    state += 0x9e3779b97f4a7c15ULL;
+    uint64_t z = state;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+  };
+  for (uint32_t ch = 0; ch < mJSChannels.Length(); ++ch) {
+    JSObject* channelArray = mJSChannels[ch];
+    if (!channelArray) {
+      continue;
+    }
+    uint32_t len = JS_GetTypedArrayLength(channelArray);
+    bool isShared = false;
+    float* data = JS_GetFloat32ArrayData(channelArray, &isShared, nogc);
+    if (!data) {
+      continue;
+    }
+    for (uint32_t i = 0; i < len; ++i) {
+      float v = data[i];
+      // Skip exact zeros so pure digital silence stays exactly zero.
+      if (v == 0.0f) {
+        continue;
+      }
+      uint64_t r = nextRand();
+      double unit = double(r & 0xFFFFFFULL) / double(0x800000ULL) - 1.0;
+      data[i] = v + static_cast<float>(unit * 1.2e-7);
+    }
+  }
+}
+
 void AudioBuffer::GetChannelData(JSContext* aJSContext, uint32_t aChannel,
                                  JS::MutableHandle<JSObject*> aRetval,
                                  ErrorResult& aRv) {
