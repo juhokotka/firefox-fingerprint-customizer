@@ -492,9 +492,24 @@ jobs:
 
           # Sanity check: a real Windows build contains firefox.exe,
           # not just .xpt typelib files.
-          if ! unzip -l "$ZIPFILE" 2>/dev/null | grep -q "firefox.exe"; then
-            echo "ERROR: $ZIPFILE does not contain firefox.exe — refusing to publish an incomplete package."
-            unzip -l "$ZIPFILE" 2>/dev/null | head -20 || true
+          # Use Python's zipfile module rather than an external MSYS2 unzip
+          # binary: mixing MSYS2 binaries with git-bash depends on the runner
+          # image's Git build and can fail silently with no output.
+          set +e
+          py -3 -c "import sys, zipfile
+          try:
+              with zipfile.ZipFile(sys.argv[1]) as zf:
+                  names = zf.namelist()
+          except Exception as e:
+              print('ERROR: cannot open zip %s: %s' % (sys.argv[1], e))
+              sys.exit(1)
+          hits = [n for n in names if n == 'firefox.exe' or n.endswith('/firefox.exe')]
+          print('zip entries: %d, firefox.exe: %s' % (len(names), hits[:3]))
+          sys.exit(0 if hits else 1)" "$ZIPFILE"
+          RC=$?
+          set -e
+          if [ "$RC" -ne 0 ]; then
+            echo "ERROR: package sanity check failed for $ZIPFILE"
             exit 1
           fi
 
