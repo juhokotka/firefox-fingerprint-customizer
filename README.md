@@ -385,7 +385,7 @@ Privacy Mode is on by default. At startup the browser enables the container UI, 
 privacy.browser.containerMode = false
 ```
 
-`privacy.userContext.newTabContainerOnLeftClick.enabled` is optional. Other product-level defaults — data submission, telemetry, experiments, recommendations and AI surfaces — live in the `Privacy Browser: downstream defaults` block at the end of `browser/app/profile/firefox.js`.
+`privacy.userContext.newTabContainerOnLeftClick.enabled` is optional. The upstream RFP (`privacy.resistFingerprinting`), FPP (`privacy.fingerprintingProtection`) and private-browsing prefs are locked off, and private windows are disabled; the browser only has Privacy Mode (container Profile) and Normal Mode (stock Firefox). Other product-level defaults — data submission, telemetry, experiments, recommendations and AI surfaces — live in the `Privacy Browser: downstream defaults` block at the end of `browser/app/profile/firefox.js`.
 
 ---
 

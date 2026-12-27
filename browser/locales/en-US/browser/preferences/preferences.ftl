@@ -2035,12 +2035,6 @@ content-blocking-known-fingerprinters-label =
   .label = Known fingerprinters
   .accesskey = K
 
-# The suspected fingerprinters are those that we are uncertain about browser fingerprinting activities. But they could
-# possibly acquire browser fingerprints because of the behavior on accessing APIs that expose browser fingerprints.
-content-blocking-suspected-fingerprinters-label =
-  .label = Suspected fingerprinters
-  .accesskey = S
-
 ## Privacy Section - Tracking
 
 tracking-manage-exceptions =
@@ -2810,12 +2804,6 @@ preferences-etp-custom-crypto-mining-protection-enabled =
 
 preferences-etp-custom-known-fingerprinting-protection-enabled =
     .label = Known fingerprinters
-
-preferences-etp-custom-suspect-fingerprinting-protection-enabled =
-    .label = Suspected fingerprinters
-
-preferences-etp-custom-suspect-fingerprinting-protection-enabled-context =
-    .aria-label = Suspected fingerprinters
 
 ## Warnings section
 

@@ -517,6 +517,12 @@ export const URILoadingHelper = {
     // methods. To avoid impacting callers, copy the params.
     params = Object.assign({}, params);
 
+    // Privacy Browser: private browsing is not part of this product. Ignore
+    // private-window requests from any remaining caller.
+    if (params.private && !PrivateBrowsingUtils.enabled) {
+      params.private = false;
+    }
+
     // Privacy Browser: when no explicit container is specified and
     // container mode is active, inherit the sticky selected container
     // so that all new tabs/navigations stay in the user's selection.

@@ -10,7 +10,10 @@ var gTemporaryAutoStartMode = false;
 
 export var PrivateBrowsingUtils = {
   get enabled() {
-    return Services.policies.isAllowed("privatebrowsing");
+    // Privacy Browser: private browsing windows are not part of this product.
+    // Upstream gates every private-window entry point (menus, shortcuts,
+    // context menus, preferences, command-line flags) on this getter.
+    return false;
   },
 
   // Rather than passing content windows to this function, please use

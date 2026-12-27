@@ -2352,6 +2352,11 @@ function toOpenWindowByType(inType, uri, features) {
 function OpenBrowserWindow(options) {
   let timerId = Glean.browserTimings.newWindow.start();
   options ??= {};
+  if (!lazy.PrivateBrowsingUtils.enabled) {
+    // Privacy Browser: private browsing is not part of this product. Strip the
+    // private flag centrally so no remaining caller can open a private window.
+    options = { ...options, private: false };
+  }
   options.openerWindow ??= window;
 
   let win = BrowserWindowTracker.openWindow(options);

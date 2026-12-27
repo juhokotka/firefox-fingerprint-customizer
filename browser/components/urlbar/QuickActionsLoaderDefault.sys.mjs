@@ -11,6 +11,7 @@ const lazy = XPCOMUtils.declareLazy({
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   DevToolsShim: "chrome://devtools-startup/content/DevToolsShim.sys.mjs",
   ExperimentAPI: "resource://nimbus/ExperimentAPI.sys.mjs",
+  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   ResetProfile: "resource://gre/modules/ResetProfile.sys.mjs",
   Sanitizer: "resource:///modules/Sanitizer.sys.mjs",
   ScreenshotsUtils:
@@ -222,6 +223,7 @@ const DEFAULT_ACTIONS = {
     l10nCommands: ["quickactions-cmd-private"],
     label: "quickactions-private2",
     icon: "chrome://global/skin/icons/indicator-private-browsing.svg",
+    isUnsupported: () => !lazy.PrivateBrowsingUtils.enabled,
     onPick: (_queryContext, controller) => {
       controller.browserWindow.OpenBrowserWindow({ private: true });
     },

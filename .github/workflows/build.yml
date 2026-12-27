@@ -602,16 +602,16 @@ jobs:
             ### Download
 
             **macOS** — Apple Silicon (M-series)
-            - `Firefox-Fingerprint-Customizer-${{ github.ref_name }}-macos-arm64.zip` — unzip, then drag the app to Applications
+            - [Firefox-Fingerprint-Customizer-${{ github.ref_name }}-macos-arm64.zip](${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/Firefox-Fingerprint-Customizer-${{ github.ref_name }}-macos-arm64.zip) — unzip, then drag the app to Applications
             - Intel Macs: no prebuilt binary, build from source instead (see the README)
 
             **Windows** — x86_64
-            - `Firefox-Fingerprint-Customizer-${{ github.ref_name }}-windows-x86_64.zip` — unzip, then run `firefox.exe`
+            - [Firefox-Fingerprint-Customizer-${{ github.ref_name }}-windows-x86_64.zip](${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/Firefox-Fingerprint-Customizer-${{ github.ref_name }}-windows-x86_64.zip) — unzip, then run `firefox.exe`
 
             **Linux** — x86_64
-            - `Firefox-Fingerprint-Customizer-${{ github.ref_name }}-linux-x86_64.tar.xz` — extract, then run `./firefox`
+            - [Firefox-Fingerprint-Customizer-${{ github.ref_name }}-linux-x86_64.tar.xz](${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/Firefox-Fingerprint-Customizer-${{ github.ref_name }}-linux-x86_64.tar.xz) — extract, then run `./firefox`
 
-            **Checksums** — `SHA256SUMS.txt` (covers every file above)
+            **Checksums** — [SHA256SUMS.txt](${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/SHA256SUMS.txt) (covers every file above)
 
             ### Verify (optional)
 

@@ -3952,6 +3952,16 @@ pref("browser.urlbar.quicksuggest.enabled", false);
 pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
 pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
 
+// Lock the upstream fingerprinting protection modes that conflict with the
+// container Profile identity model. The implementation stays in the tree for
+// upstream compatibility, but RFP, FPP and private browsing must not be
+// reachable from any user-facing path.
+pref("privacy.resistFingerprinting", false, locked);
+pref("privacy.resistFingerprinting.pbmode", false, locked);
+pref("privacy.fingerprintingProtection", false, locked);
+pref("privacy.fingerprintingProtection.pbmode", false, locked);
+pref("browser.privatebrowsing.autostart", false, locked);
+
 // AI, Smart Window and onboarding surfaces.
 pref("browser.ml.chat.enabled", false);
 pref("browser.ml.linkPreview.enabled", false);

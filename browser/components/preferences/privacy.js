@@ -641,7 +641,6 @@ var gPrivacyPane = {
     this.initContentBlocking();
 
     this.trackingProtectionReadPrefs();
-    this.fingerprintingProtectionReadPrefs();
     this.networkCookieBehaviorReadPrefs();
     this._initTrackingProtectionExtensionControl();
     this._ensureTrackingProtectionExceptionListMigration();
@@ -667,15 +666,6 @@ var gPrivacyPane = {
     Preferences.get("privacy.firstparty.isolate").on(
       "change",
       gPrivacyPane.networkCookieBehaviorReadPrefs.bind(gPrivacyPane)
-    );
-
-    Preferences.get("privacy.fingerprintingProtection").on(
-      "change",
-      gPrivacyPane.fingerprintingProtectionReadPrefs.bind(gPrivacyPane)
-    );
-    Preferences.get("privacy.fingerprintingProtection.pbmode").on(
-      "change",
-      gPrivacyPane.fingerprintingProtectionReadPrefs.bind(gPrivacyPane)
     );
 
     setEventListener(
@@ -803,20 +793,6 @@ var gPrivacyPane = {
       "command",
       this.trackingProtectionWritePrefs
     );
-    setEventListener(
-      "contentBlockingFingerprintingProtectionCheckbox",
-      "command",
-      e => {
-        const extra = { checked: e.target.checked };
-        Glean.privacyUiFppClick.checkbox.record(extra);
-        this.fingerprintingProtectionWritePrefs();
-      }
-    );
-    setEventListener("fingerprintingProtectionMenu", "command", e => {
-      const extra = { value: e.target.value };
-      Glean.privacyUiFppClick.menu.record(extra);
-      this.fingerprintingProtectionWritePrefs();
-    });
     setEventListener("standardArrow", "command", this.toggleExpansion);
     setEventListener("strictArrow", "command", this.toggleExpansion);
     setEventListener("customArrow", "command", this.toggleExpansion);
@@ -1213,33 +1189,6 @@ var gPrivacyPane = {
   },
 
   /**
-   * Selects the right item of the Fingerprinting Protection menulist and
-   * checkbox.
-   */
-  fingerprintingProtectionReadPrefs() {
-    let enabledPref = Preferences.get("privacy.fingerprintingProtection");
-    let pbmPref = Preferences.get("privacy.fingerprintingProtection.pbmode");
-    let fppMenu = document.getElementById("fingerprintingProtectionMenu");
-    let fppCheckbox = document.getElementById(
-      "contentBlockingFingerprintingProtectionCheckbox"
-    );
-
-    // Global enable takes precedence over enabled in Private Browsing.
-    if (enabledPref.value) {
-      fppMenu.value = "always";
-      fppCheckbox.checked = true;
-    } else if (pbmPref.value) {
-      fppMenu.value = "private";
-      fppCheckbox.checked = true;
-    } else {
-      fppMenu.value = "never";
-      fppCheckbox.checked = false;
-    }
-    fppMenu.disabled = !fppCheckbox.checked || enabledPref.locked;
-    fppCheckbox.disabled = enabledPref.locked;
-  },
-
-  /**
    * Selects the right items of the new Cookies & Site Data UI.
    */
   networkCookieBehaviorReadPrefs() {
@@ -1337,43 +1286,6 @@ var gPrivacyPane = {
         if (stpCookiePref.value) {
           stpPref.value = false;
         }
-        break;
-    }
-  },
-
-  fingerprintingProtectionWritePrefs() {
-    let enabledPref = Preferences.get("privacy.fingerprintingProtection");
-    let pbmPref = Preferences.get("privacy.fingerprintingProtection.pbmode");
-    let fppMenu = document.getElementById("fingerprintingProtectionMenu");
-    let fppCheckbox = document.getElementById(
-      "contentBlockingFingerprintingProtectionCheckbox"
-    );
-
-    let value;
-    if (fppCheckbox.checked) {
-      if (fppMenu.value == "never") {
-        fppMenu.value = "private";
-      }
-      value = fppMenu.value;
-    } else {
-      fppMenu.value = "never";
-      value = "never";
-    }
-
-    fppMenu.disabled = !fppCheckbox.checked;
-
-    switch (value) {
-      case "always":
-        enabledPref.value = true;
-        pbmPref.value = true;
-        break;
-      case "private":
-        enabledPref.value = false;
-        pbmPref.value = true;
-        break;
-      case "never":
-        enabledPref.value = false;
-        pbmPref.value = false;
         break;
     }
   },

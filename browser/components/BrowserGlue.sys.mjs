@@ -617,6 +617,7 @@ BrowserGlue.prototype = {
 
     let makeWindowPrivate =
       cmdLine.findFlag("private-window", false) != -1 &&
+      lazy.PrivateBrowsingUtils.enabled &&
       lazy.StartupOSIntegration.isPrivateBrowsingAllowedInRegistry();
     if (!shouldCreateWindow(makeWindowPrivate)) {
       return;

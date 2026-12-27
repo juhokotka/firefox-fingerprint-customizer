@@ -12,6 +12,7 @@ document.addEventListener(
         "moz-src:///browser/components/aiwindow/ui/modules/AIWindowUI.sys.mjs",
       ContainerCreationPanel:
         "chrome://browser/content/usercontext/ContainerCreationPanel.mjs",
+      PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
       Referrals: "moz-src:///browser/components/referrals/Referrals.sys.mjs",
     });
 
@@ -321,7 +322,9 @@ document.addEventListener(
             break;
           }
           case "Tools:PrivateBrowsing":
-            OpenBrowserWindow({ private: true });
+            if (lazy.PrivateBrowsingUtils.enabled) {
+              OpenBrowserWindow({ private: true });
+            }
             break;
           case "Browser:Screenshot":
             ScreenshotsUtils.notify(window, "Shortcut");

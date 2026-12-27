@@ -429,6 +429,19 @@ var gBrowserInit = {
       // Setting disabled doesn't disable the shortcut, so we just remove
       // the keybinding.
       document.getElementById("key_privatebrowsing").remove();
+      // The App menu entry lives in a lazy view template and is not covered by
+      // hiding the Tools:PrivateBrowsing command above.
+      let appMenuPrivateWindow = PanelMultiView.getViewNode(
+        document,
+        "appMenu-new-private-window-button2"
+      );
+      if (appMenuPrivateWindow) {
+        appMenuPrivateWindow.hidden = true;
+        let separator = appMenuPrivateWindow.nextElementSibling;
+        if (separator?.localName === "toolbarseparator") {
+          separator.hidden = true;
+        }
+      }
     }
 
     if (BrowserUIUtils.quitShortcutDisabled) {
