@@ -199,7 +199,7 @@ export class ViewPage extends ViewPageContent {
     if (!isOpenTabs) {
       cards = this.shadowRoot.querySelectorAll("card-container");
       tabLists = this.shadowRoot.querySelectorAll(
-        "fxview-tab-list, syncedtabs-tab-list"
+        "fxview-tab-list"
       );
     } else {
       this.viewCards.forEach(viewCard => {

@@ -739,22 +739,6 @@ skip-if = [
   "os == 'android'", # Bug 1625257 - support non-Kinto storage.sync on Android
 ]
 
-["test_ext_storage_sync_kinto.js"]
-run-if = [
-  "appname != 'thunderbird'",
-]
-skip-if = [
-  "os == 'android'", # resource://services-sync not bundled with Android
-]
-
-["test_ext_storage_sync_kinto_crypto.js"]
-run-if = [
-  "appname != 'thunderbird'",
-]
-skip-if = [
-  "os == 'android'", # resource://services-sync not bundled with Android
-]
-
 ["test_ext_storage_tab.js"]
 
 ["test_ext_storage_telemetry.js"]

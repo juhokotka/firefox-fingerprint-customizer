@@ -13,6 +13,7 @@
   skin/classic/browser/aboutTabCrashed.css                     (../shared/aboutTabCrashed.css)
   skin/classic/browser/aboutWelcomeBack.css                    (../shared/aboutWelcomeBack.css)
   skin/classic/browser/usercontext/container-editor.css        (../shared/usercontext/container-editor.css)
+  skin/classic/browser/ipcheck.css                             (../shared/ipcheck.css)
   skin/classic/browser/tab-list-tree.css                       (../shared/tab-list-tree.css)
   skin/classic/browser/addon-notification.css                  (../shared/addon-notification.css)
   skin/classic/browser/autocomplete.css                        (../shared/autocomplete.css)
@@ -351,7 +352,7 @@
   skin/classic/browser/privatebrowsing/pbm-logo.svg            (../shared/privatebrowsing/pbm-logo.svg)
   skin/classic/browser/privatebrowsing/kit-pbw.svg             (../shared/privatebrowsing/kit-pbw.svg)
 
-  skin/classic/browser/syncedtabs/sidebar.css                  (../shared/syncedtabs/sidebar.css)
+
 
   skin/classic/browser/weather/sunny.svg                       (../shared/weather/sunny.svg)
   skin/classic/browser/weather/mostly-sunny.svg                (../shared/weather/mostly-sunny.svg)

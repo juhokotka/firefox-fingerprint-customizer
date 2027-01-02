@@ -1,0 +1,20 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+with Files("**"):
+    BUG_COMPONENT = ("Firefox", "General")
+
+JAR_MANIFESTS += ["jar.mn"]
+
+MOZ_SRC_FILES += [
+    "IPCheckChild.sys.mjs",
+    "IPCheckParent.sys.mjs",
+    "IPCheckService.sys.mjs",
+    "IPCheckUI.sys.mjs",
+    "IPClassifier.sys.mjs",
+    "IPGeoDatabase.sys.mjs",
+    "IPMmdbReader.sys.mjs",
+    "IPProbe.sys.mjs",
+    "IPStabilityMonitor.sys.mjs",
+]

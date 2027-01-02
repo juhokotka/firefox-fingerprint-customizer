@@ -6,7 +6,6 @@
 /* import-globals-from main.js */
 /* import-globals-from search.js */
 /* import-globals-from privacy.js */
-/* import-globals-from sync.js */
 /* import-globals-from moreFromMozilla.js */
 /* import-globals-from findInPage.js */
 /* import-globals-from /browser/base/content/utilityOverlay.js */
@@ -53,15 +52,6 @@ Integration.downloads.defineESModuleGetter(
 var { PrivateBrowsingUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
 );
-
-var { Weave } = ChromeUtils.importESModule(
-  "resource://services-sync/main.sys.mjs"
-);
-
-var { FxAccounts, getFxAccountsSingleton } = ChromeUtils.importESModule(
-  "resource://gre/modules/FxAccounts.sys.mjs"
-);
-var fxAccounts = getFxAccountsSingleton();
 
 var TAB_SESSION_ID = crypto.randomUUID();
 
@@ -116,7 +106,6 @@ ChromeUtils.defineESModuleGetters(this, {
   ShortcutUtils: "resource://gre/modules/ShortcutUtils.sys.mjs",
   SiteDataManager: "resource:///modules/SiteDataManager.sys.mjs",
   TransientPrefs: "resource:///modules/TransientPrefs.sys.mjs",
-  UIState: "resource://services-sync/UIState.sys.mjs",
   UpdateUtils: "resource://gre/modules/UpdateUtils.sys.mjs",
 });
 
@@ -472,13 +461,13 @@ const CONFIG_PANES = Object.freeze({
     replaces: "search",
   },
   sync: {
-    l10nId: "account-sync-section",
-    iconSrc: "chrome://browser/skin/fxa/avatar-empty.svg",
+    // Privacy Browser: this pane now carries only local "General" settings
+    // (default browser, import, profiles, backup, recommendations); it reuses
+    // the General copy so rebases do not need new translations.
+    l10nId: "pane-general-title",
+    iconSrc: "chrome://browser/skin/preferences/category-general.svg",
     groupIds: [
       "defaultBrowserSync",
-      "accountDisabled",
-      "account",
-      "sync",
       "importBrowserData",
       "profiles",
       "backup",
@@ -609,21 +598,11 @@ function init_all() {
       );
   }
 
-  // The Sync category needs to be the last of the "real" categories
-  // registered and initialized since many tests wait for the
-  // "sync-pane-loaded" observer notification before starting the test.
-  let accountsEnabled = Services.prefs.getBoolPref(
-    "identity.fxaccounts.enabled"
-  );
+  // Privacy Browser: Mozilla accounts and sync are removed. This category now
+  // contains only local features (import data, profiles, backup,
+  // recommendations) and exists only with the redesigned settings.
   let categorySync = document.getElementById("category-sync");
-  if (redesignEnabled) {
-    categorySync.setAttribute("data-l10n-id", "pane-account-sync-title2");
-    categorySync.iconSrc = "chrome://browser/skin/fxa/avatar-empty.svg";
-    categorySync.hidden = false;
-  } else if (accountsEnabled) {
-    categorySync.hidden = false;
-    register_module("paneSync", gSyncPane);
-  }
+  categorySync.hidden = !redesignEnabled;
   register_module("paneSearchResults", gSearchResultsPane);
   for (let [id, config] of Object.entries(CONFIG_PANES)) {
     if (!redesignEnabled && config.replaces) {

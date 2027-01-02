@@ -588,7 +588,7 @@ add_task(async function test_persist_collapse_card_after_view_change() {
     );
 
     // Switch to a new view and then back to History
-    await navigateToViewAndWait(document, "syncedtabs");
+    await navigateToViewAndWait(document, "opentabs");
     await navigateToViewAndWait(document, "history");
 
     // Check that first history card is still collapsed after changing view

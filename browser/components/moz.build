@@ -41,6 +41,7 @@ DIRS += [
     "fingerprintprofile",
     "firefoxview",
     "genai",
+    "ipcheck",
     "ipprotection",
     "messagepreview",
     "migration",
@@ -70,7 +71,6 @@ DIRS += [
     "sharing",
     "shell",
     "sidebar",
-    "syncedtabs",
     "tabbrowser",
     "tabnotes",
     "tabunloader",
@@ -115,7 +115,6 @@ EXTRA_PP_COMPONENTS += [
 ]
 
 MOZ_SRC_FILES += [
-    "AccountsGlue.sys.mjs",
     "BrowserContentHandler.sys.mjs",
     "BrowserGlue.sys.mjs",
     "distribution.sys.mjs",

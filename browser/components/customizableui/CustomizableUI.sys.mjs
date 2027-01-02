@@ -286,7 +286,7 @@ XPCOMUtils.defineLazyPreferenceGetter(
     // we need to add the buttons default placement now.
     if (navbarPlacements && !navbarPlacements.includes("ipprotection-button")) {
       let index = navbarPlacements.indexOf("fxa-toolbar-menu-button");
-      navbarPlacements.splice(index, 0, "ipprotection-button");
+      navbarPlacements.splice(index >= 0 ? index : navbarPlacements.length, 0, "ipprotection-button");
     }
   }
 );
@@ -373,7 +373,6 @@ var CustomizableUIInternal = {
       "downloads-button",
       AppConstants.MOZ_DEV_EDITION ? "developer-button" : null,
       lazy.ippEnabled ? "ipprotection-button" : null,
-      "fxa-toolbar-menu-button",
       lazy.resetPBMToolbarButtonEnabled ? "reset-pbm-toolbar-button" : null,
       lazy.fireButtonEnabled ? "fire-button" : null,
     ].filter(name => name);

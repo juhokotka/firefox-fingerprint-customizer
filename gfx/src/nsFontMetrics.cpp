@@ -168,15 +168,9 @@ nsFontMetrics::nsFontMetrics(const nsFont& aFont, const Params& aParams,
       aParams.textPerf, aParams.userFontSet, devToCssSize, aFont.variantEmoji);
 
   // Propagate container identity for per-container text-metric perturbation.
+  // GetUserContextId() returns 0 for browser UI (system-principal) documents.
   if (mPresContext && mFontGroup) {
-    dom::Document* doc = mPresContext->Document();
-    if (doc) {
-      dom::BrowsingContext* bc = doc->GetBrowsingContext();
-      if (bc) {
-        mFontGroup->SetUserContextId(
-            bc->OriginAttributesRef().mUserContextId);
-      }
-    }
+    mFontGroup->SetUserContextId(mPresContext->GetUserContextId());
   }
 }
 

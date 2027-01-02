@@ -75,10 +75,6 @@ fail-if = [
 
 ["browser_reload_firefoxview.js"]
 
-["browser_syncedtabs_errors_firefoxview.js"]
-
-["browser_syncedtabs_firefoxview.js"]
-
 ["browser_tab_close_last_tab.js"]
 
 ["browser_tab_list_keyboard_navigation.js"]

@@ -43,6 +43,20 @@ let JSPROCESSACTORS = {
     remoteTypes: ["parent", "privilegedabout"],
   },
 
+  IPCheck: {
+    parent: {
+      esModuleURI:
+        "moz-src:///browser/components/ipcheck/IPCheckParent.sys.mjs",
+    },
+    child: {
+      esModuleURI:
+        "moz-src:///browser/components/ipcheck/IPCheckChild.sys.mjs",
+      observers: ["http-on-opening-request"],
+    },
+    enablePreference: "privacy.browser.ipCheck.enabled",
+    safeForUntrustedWebProcess: true,
+  },
+
   RefreshBlockerObserver: {
     child: {
       esModuleURI: "resource:///actors/RefreshBlockerChild.sys.mjs",
@@ -690,13 +704,11 @@ let JSWINDOWACTORS = {
       "about:home",
       "about:newtab",
       "about:welcome",
-      "chrome://browser/content/syncedtabs/sidebar.html",
       "chrome://browser/content/places/historySidebar.xhtml",
       "chrome://browser/content/places/bookmarksSidebar.xhtml",
       "chrome://browser/content/sidebar/sidebar-bookmarks.html",
       "chrome://browser/content/sidebar/sidebar-history.html",
       "chrome://browser/content/sidebar/sidebar-customize.html",
-      "chrome://browser/content/sidebar/sidebar-syncedtabs.html",
       "chrome://browser/content/sidebar/sidebar-opentabs.html",
       "chrome://browser/content/genai/chat.html",
       "about:firefoxview",

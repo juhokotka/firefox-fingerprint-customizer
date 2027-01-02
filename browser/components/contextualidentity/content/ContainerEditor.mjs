@@ -106,6 +106,12 @@ export class ContainerEditor {
         label: `${loc.country} (${loc.language})`,
       }))
     );
+    this._deviceSelect.addEventListener("change", () =>
+      this._applySelectChanges()
+    );
+    this._countrySelect.addEventListener("change", () =>
+      this._applySelectChanges()
+    );
 
     rows.append(this._deviceSelect, this._countrySelect);
     section.append(rows);
@@ -176,13 +182,22 @@ export class ContainerEditor {
   }
 
   _initProfile() {
-    if (this.userContextId) {
-      this._profile = lazy.FingerprintProfileStore.getProfile(this.userContextId);
-    }
-    if (!this._profile) {
-      this._profile = lazy.FingerprintProfileStore.generateProfile();
-    }
+    let profile = this.userContextId
+      ? lazy.FingerprintProfileStore.getProfile(this.userContextId)
+      : null;
+    this._setBaseProfile(
+      profile || lazy.FingerprintProfileStore.generateProfile()
+    );
+  }
+
+  _setBaseProfile(profile) {
+    this._baseProfile = Cu.cloneInto(profile, {});
+    this._profile = Cu.cloneInto(profile, {});
     this._syncSelectsToProfile();
+    this._baseDeviceValue = this._deviceSelect.value;
+    this._baseCountryValue = this._countrySelect.value;
+    this._appliedDeviceValue = this._baseDeviceValue;
+    this._appliedCountryValue = this._baseCountryValue;
     this._updateProfileSummary();
   }
 
@@ -217,15 +232,45 @@ export class ContainerEditor {
       : "";
   }
 
+  _applySelectChanges() {
+    let device = this._deviceSelect.value;
+    let country = this._countrySelect.value;
+    if (
+      device === this._appliedDeviceValue &&
+      country === this._appliedCountryValue
+    ) {
+      return;
+    }
+    let profile = Cu.cloneInto(this._baseProfile, {});
+    if (device !== this._baseDeviceValue) {
+      let store = lazy.FingerprintProfileStore;
+      if (device) {
+        store.rerollProfileDevice(profile, { deviceType: device });
+      } else {
+        store.rerollProfileDevice(profile);
+      }
+    }
+    if (country !== this._baseCountryValue) {
+      lazy.FingerprintProfileStore.rerollProfileLocation(
+        profile,
+        country || undefined
+      );
+    }
+    this._profile = profile;
+    this._appliedDeviceValue = device;
+    this._appliedCountryValue = country;
+    this._updateProfileSummary();
+  }
+
   _regenerateProfile() {
     let deviceType = this._deviceSelect.value || undefined;
     let country = this._countrySelect.value || undefined;
-    this._profile = lazy.FingerprintProfileStore.generateProfile({
-      deviceType,
-      country,
-    });
-    this._syncSelectsToProfile();
-    this._updateProfileSummary();
+    this._setBaseProfile(
+      lazy.FingerprintProfileStore.generateProfile({
+        deviceType,
+        country,
+      })
+    );
   }
 
   _openDetailedEditor() {
@@ -245,8 +290,7 @@ export class ContainerEditor {
           profile: this._profile,
           userContextId: this.userContextId,
           onSave: (updatedProfile) => {
-            this._profile = updatedProfile;
-            this._updateProfileSummary();
+            this._setBaseProfile(updatedProfile);
           },
         }
       );
@@ -314,6 +358,7 @@ export class ContainerEditor {
   }
 
   async commit() {
+    this._applySelectChanges();
     let formData = new FormData(this.form);
     let containerName = formData.get("name").trim();
     let color = formData.get("color");
@@ -345,7 +390,7 @@ export class ContainerEditor {
     if (this._profile && userContextId) {
       await lazy.FingerprintProfileStore.saveProfile(
         userContextId,
-        this._profile
+        Cu.cloneInto(this._profile, {})
       );
     }
   }

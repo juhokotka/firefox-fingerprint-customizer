@@ -9908,8 +9908,8 @@ void nsLayoutUtils::ComputeSystemFont(nsFont* aSystemFont,
   // target OS system font family instead of the host's (-apple-system on macOS),
   // which would otherwise be directly readable via getComputedStyle().fontFamily.
   if (StaticPrefs::privacy_fingerprint_profileMode() && aDocument) {
-    BrowsingContext* bc = aDocument->GetBrowsingContext();
-    uint32_t uc = bc ? bc->OriginAttributesRef().mUserContextId : 0;
+    nsPresContext* pc = aDocument->GetPresContext();
+    uint32_t uc = pc ? pc->GetUserContextId() : 0;
     if (uc != 0) {
       nsCString platform = gfxTextFingerprint::GetTargetPlatform(uc);
       gfxFontMetricDatabase::TargetOS targetOS =

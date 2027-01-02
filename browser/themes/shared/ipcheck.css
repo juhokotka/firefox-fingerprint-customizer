@@ -1,0 +1,547 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:root {
+  --ipcheck-ok-color: light-dark(var(--color-green-60), var(--color-green-30));
+  --ipcheck-warn-color: light-dark(
+    var(--color-yellow-40),
+    var(--color-yellow-30)
+  );
+  --ipcheck-bad-color: light-dark(var(--color-red-60), var(--color-red-30));
+  --ipcheck-neutral-color: light-dark(#5b6472, #a8b3c4);
+  --ipcheck-ok-text-color: light-dark(#1c6b36, #8fe0a3);
+  --ipcheck-warn-text-color: light-dark(#8a5300, #ffcb73);
+  --ipcheck-bad-text-color: light-dark(#a3261e, #ff9b91);
+}
+
+.ipcheck-button,
+.ipcheck-hero,
+.ipcheck-state-line,
+.ipcheck-audit-item,
+.ipcheck-row {
+  --ipcheck-state-color: var(--ipcheck-neutral-color);
+}
+
+.ipcheck-button[data-state="ok"],
+.ipcheck-hero[data-state="ok"],
+.ipcheck-row[data-level="ok"],
+.ipcheck-state-line[data-level="ok"],
+.ipcheck-audit-item[data-status="ok"] {
+  --ipcheck-state-color: var(--ipcheck-ok-color);
+}
+
+.ipcheck-button[data-state="warn"],
+.ipcheck-hero[data-state="warn"],
+.ipcheck-row[data-level="warn"],
+.ipcheck-state-line[data-level="warn"],
+.ipcheck-audit-item[data-status="warn"] {
+  --ipcheck-state-color: var(--ipcheck-warn-color);
+}
+
+.ipcheck-button[data-state="bad"],
+.ipcheck-hero[data-state="bad"],
+.ipcheck-row[data-level="bad"],
+.ipcheck-state-line[data-level="bad"],
+.ipcheck-audit-item[data-status="bad"] {
+  --ipcheck-state-color: var(--ipcheck-bad-color);
+}
+
+#urlbar-ipcheck-button.ipcheck-button {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -moz-box-align: center;
+  -moz-box-pack: center;
+  flex: none;
+  inline-size: var(--urlbar-basic-component-size, 28px);
+  block-size: var(--urlbar-basic-component-size, 28px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--urlbar-inner-border-radius, 99px);
+  background-color: transparent;
+  color: var(--ipcheck-state-color);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+#urlbar-ipcheck-button.ipcheck-button[hidden] {
+  display: none;
+}
+
+#urlbar-ipcheck-button.ipcheck-button:hover:not([open="true"]) {
+  background-color: color-mix(in srgb, var(--ipcheck-state-color) 12%, transparent);
+}
+
+#urlbar-ipcheck-button.ipcheck-button:hover:active,
+#urlbar-ipcheck-button.ipcheck-button[open="true"] {
+  background-color: color-mix(in srgb, var(--ipcheck-state-color) 20%, transparent);
+}
+
+#urlbar-ipcheck-button.ipcheck-button:focus-visible {
+  outline: 2px solid var(--focus-outline-color, AccentColor);
+  outline-offset: 1px;
+}
+
+.ipcheck-content,
+.ipcheck-icon-host {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -moz-box-align: center;
+  -moz-box-pack: center;
+}
+
+.ipcheck-icon,
+.ipcheck-chip-icon,
+.ipcheck-hero-icon {
+  display: block;
+  flex: none;
+}
+
+.ipcheck-icon {
+  inline-size: 15px;
+  block-size: 15px;
+}
+
+.ipcheck-chip-icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+
+.ipcheck-hero-icon {
+  inline-size: 22px;
+  block-size: 22px;
+}
+
+.ipcheck-button[data-state="neutral"] .ipcheck-chip-icon,
+.ipcheck-hero[data-state="neutral"] .ipcheck-hero-icon {
+  animation: ipcheck-pulse 1.8s ease-in-out infinite;
+}
+
+.ipcheck-text {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes ipcheck-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ipcheck-chip-icon,
+  .ipcheck-hero-icon {
+    animation: none !important;
+  }
+}
+
+#ipcheck-panel {
+  inline-size: 29em;
+  max-inline-size: 29em;
+}
+
+.ipcheck-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-block-size: 70vh;
+  padding: 4px 14px 8px;
+  overflow-y: auto;
+}
+
+.ipcheck-main,
+.ipcheck-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ipcheck-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--ipcheck-state-color) 22%, transparent);
+  border-radius: 12px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--ipcheck-state-color) 14%, transparent),
+    color-mix(in srgb, var(--ipcheck-state-color) 4%, transparent)
+  );
+}
+
+.ipcheck-hero-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, var(--ipcheck-state-color) 14%, transparent);
+  color: var(--ipcheck-state-color);
+}
+
+.ipcheck-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.ipcheck-hero-title {
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+}
+
+.ipcheck-hero-subtitle {
+  margin: 0;
+  font-size: 0.88em;
+  line-height: 1.4;
+  color: var(--text-color-deemphasized);
+}
+
+.ipcheck-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ipcheck-row {
+  appearance: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background-color: color-mix(in srgb, currentColor 4%, transparent);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ipcheck-row:hover {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.ipcheck-row:focus-visible {
+  outline: 2px solid var(--focus-outline-color, AccentColor);
+  outline-offset: 1px;
+}
+
+.ipcheck-row-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--ipcheck-state-color);
+}
+
+.ipcheck-row-label {
+  flex: 0 0 auto;
+  font-size: 0.95em;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-color-deemphasized);
+}
+
+.ipcheck-row-value {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  font-size: 0.95em;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ipcheck-row[data-view="egress"] .ipcheck-row-value {
+  font-family: var(--monospace-font-family, ui-monospace, monospace);
+  font-weight: 500;
+}
+
+.ipcheck-row-chevron {
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline: 2px;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-start: 1.5px solid currentColor;
+  opacity: 0.35;
+  transform: rotate(45deg);
+}
+
+.ipcheck-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ipcheck-back-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-color-deemphasized);
+  font: inherit;
+  font-size: 0.95em;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ipcheck-back-button:hover {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+}
+
+.ipcheck-back-button:focus-visible {
+  outline: 2px solid var(--focus-outline-color, AccentColor);
+  outline-offset: 1px;
+}
+
+.ipcheck-back-chevron {
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-start: 3px;
+  border-inline-start: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.ipcheck-detail-title {
+  margin: 0;
+  font-size: 0.95em;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+}
+
+.ipcheck-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ipcheck-ip-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ipcheck-ip {
+  font-family: var(--monospace-font-family, ui-monospace, monospace);
+  font-size: 1.18em;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+
+.ipcheck-badge {
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 99px;
+  font-size: 0.78em;
+  color: var(--text-color-deemphasized);
+}
+
+.ipcheck-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.92em;
+  line-height: 1.4;
+}
+
+.ipcheck-k {
+  flex: none;
+  min-inline-size: 5em;
+  color: var(--text-color-deemphasized);
+}
+
+.ipcheck-v {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.ipcheck-state-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.95em;
+  line-height: 1.4;
+}
+
+.ipcheck-state-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  flex: none;
+  margin-top: 4px;
+  border-radius: 50%;
+  background-color: var(--ipcheck-state-color);
+}
+
+.ipcheck-note {
+  margin: 0;
+  font-size: 0.88em;
+  line-height: 1.45;
+  color: var(--text-color-deemphasized);
+  overflow-wrap: anywhere;
+}
+
+.ipcheck-warn-line {
+  margin: 0;
+  font-size: 0.88em;
+  line-height: 1.45;
+  color: var(--ipcheck-warn-text-color);
+  overflow-wrap: anywhere;
+}
+
+.ipcheck-purity-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.ipcheck-purity-grade {
+  font-size: 0.98em;
+  font-weight: var(--font-weight-semibold);
+}
+
+.ipcheck-purity-grade[data-grade="tor"] {
+  color: var(--ipcheck-bad-text-color);
+}
+
+.ipcheck-purity-grade[data-grade="vpn"],
+.ipcheck-purity-grade[data-grade="datacenter"] {
+  color: var(--ipcheck-warn-text-color);
+}
+
+.ipcheck-purity-grade[data-grade="residential"] {
+  color: var(--ipcheck-ok-text-color);
+}
+
+.ipcheck-purity-confidence {
+  font-size: 0.88em;
+  color: var(--text-color-deemphasized);
+}
+
+.ipcheck-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding-inline-start: 1.1em;
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+
+.ipcheck-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ipcheck-metric {
+  margin: 0;
+  font-size: 0.9em;
+  line-height: 1.4;
+  color: var(--text-color-deemphasized);
+}
+
+.ipcheck-audit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ipcheck-audit-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ipcheck-audit-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+}
+
+.ipcheck-audit-title {
+  margin: 0;
+  font-size: 0.94em;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+}
+
+.ipcheck-audit-desc {
+  margin: 0;
+  font-size: 0.88em;
+  line-height: 1.4;
+  color: var(--text-color-deemphasized);
+  overflow-wrap: anywhere;
+}
+
+.ipcheck-footnotes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.ipcheck-footnotes .ipcheck-note {
+  font-size: 0.76em;
+  line-height: 1.4;
+}
+
+.ipcheck-panel-footer {
+  display: flex;
+  padding: 2px 14px 12px;
+}
+
+.ipcheck-panel-footer-group {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ipcheck-panel-footer moz-button {
+  white-space: nowrap;
+}

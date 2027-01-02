@@ -11,8 +11,6 @@ import "chrome://browser/content/firefoxview/opentabs.mjs";
 // eslint-disable-next-line import/no-unassigned-import
 import "chrome://browser/content/firefoxview/recentlyclosed.mjs";
 // eslint-disable-next-line import/no-unassigned-import
-import "chrome://browser/content/firefoxview/syncedtabs.mjs";
-// eslint-disable-next-line import/no-unassigned-import
 import "chrome://global/content/elements/moz-page-nav.mjs";
 
 let pageList = [];

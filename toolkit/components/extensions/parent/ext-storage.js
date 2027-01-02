@@ -16,14 +16,9 @@ var { ExtensionError } = ExtensionUtils;
 var { ignoreEvent } = ExtensionCommon;
 
 ChromeUtils.defineLazyGetter(this, "extensionStorageSync", () => {
-  // TODO bug 1637465: Remove Kinto-based implementation.
-  if (Services.prefs.getBoolPref("webextensions.storage.sync.kinto")) {
-    const { extensionStorageSyncKinto } = ChromeUtils.importESModule(
-      "resource://gre/modules/ExtensionStorageSyncKinto.sys.mjs"
-    );
-    return extensionStorageSyncKinto;
-  }
-
+  // Privacy Browser: Kinto (cross-device storage.sync built on FxA) has been
+  // removed. storage.sync still works, but it only writes to local Rust
+  // storage and never syncs to any server.
   const { extensionStorageSync } = ChromeUtils.importESModule(
     "resource://gre/modules/ExtensionStorageSync.sys.mjs"
   );

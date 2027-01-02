@@ -33,8 +33,6 @@ browser.jar:
     content/browser/sidebar/sidebar-permissions-ui.mjs
     content/browser/sidebar/sidebar-pins-promo.css
     content/browser/sidebar/sidebar-pins-promo.mjs
-    content/browser/sidebar/sidebar-syncedtabs.html
-    content/browser/sidebar/sidebar-syncedtabs.mjs
     content/browser/sidebar/sidebar-tab-list.css
     content/browser/sidebar/sidebar-tab-list.mjs
     content/browser/sidebar/sidebar-tab-row.css

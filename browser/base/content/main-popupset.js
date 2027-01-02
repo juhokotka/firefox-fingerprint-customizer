@@ -322,9 +322,6 @@ document.addEventListener(
         case "sidebar-switcher-history":
           SidebarController.show("viewHistorySidebar");
           break;
-        case "sidebar-switcher-tabs":
-          SidebarController.show("viewTabsSidebar");
-          break;
         case "sidebar-reverse-position":
           SidebarController.reversePosition();
           break;
@@ -594,21 +591,6 @@ document.addEventListener(
       )
     );
 
-    const containerSyncedTabsPopup = document.getElementById(
-      "sidebar-synced-tabs-context-menu-container-popup"
-    );
-    containerSyncedTabsPopup.addEventListener("command", event =>
-      PlacesUIUtils.openInContainerTab(
-        event,
-        "sidebar_synced_tabs_context_menu"
-      )
-    );
-    containerSyncedTabsPopup.addEventListener("popupshowing", event =>
-      PlacesUIUtils.createContainerTabMenu(
-        event,
-        "sidebar_synced_tabs_context_menu"
-      )
-    );
 
     document
       .getElementById("sidebar-bookmarks-context-container-tab-popup")

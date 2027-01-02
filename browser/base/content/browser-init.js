@@ -282,6 +282,12 @@ var gBrowserInit = {
 
     updatePrintCommands(gPrintEnabled);
 
+    try {
+      IPCheckUI.init(window);
+    } catch (e) {
+      console.error("[IPCheckUI] Init error:", e);
+    }
+
     // Setting the focus will cause a style flush, it's preferable to call anything
     // that will modify the DOM from within this function before this call.
     this._setInitialFocus();
@@ -1173,14 +1179,10 @@ var gBrowserInit = {
                     Services.prefs.setIntPref("privacy.browser.selectedUserContextId", ucId);
 
                     // Create the new container tab and select it immediately.
-                    // Firefox now requires a triggeringPrincipal for addTab.
-                    let triggeringPrincipal =
-                      Services.scriptSecurityManager.createNullPrincipal({
-                        userContextId: ucId,
-                      });
-                    let newTab = gBrowser.addTab(BROWSER_NEW_TAB_URL, {
+                    // New Tab is a privileged about: page, so it needs the
+                    // system triggering principal.
+                    let newTab = gBrowser.addTrustedTab(BROWSER_NEW_TAB_URL, {
                       userContextId: ucId,
-                      triggeringPrincipal,
                     });
                     gBrowser.selectedTab = newTab;
                     console.log("[ContainerButton] Tab created. userContextId:",

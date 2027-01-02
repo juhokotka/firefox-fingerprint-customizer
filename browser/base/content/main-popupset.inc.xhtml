@@ -373,9 +373,6 @@
     <menuitem id="sidebar-switcher-history"
               data-l10n-id="sidebar-menu-history"
               key="key_gotoHistory"/>
-    <menuitem id="sidebar-switcher-tabs"
-              data-l10n-id="sidebar-menu-synced-tabs"
-              class="sync-ui-item"/>
     <menuseparator/>
     <!-- Extension toolbarbuttons go here. -->
     <menuseparator id="sidebar-extensions-separator"/>
@@ -464,40 +461,6 @@
     <menuitem data-l10n-id="sidebar-history-context-menu-delete-pages"
               id="sidebar-history-context-delete-pages"
               class="sidebar-history-multiselect-command"/>
-  </menupopup>
-
-  <menupopup id="sidebar-synced-tabs-context-menu" accesskey-conflicts-bug="2073894">
-    <menuitem data-l10n-id="sidebar-context-menu-open-in-tab"
-              id="sidebar-synced-tabs-context-open-in-tab"/>
-    <menu id="sidebar-synced-tabs-context-menu-container-tab"
-            data-l10n-id="sidebar-context-menu-open-in-container-tab"
-            selection-type="single"
-            node-type="link"
-            hide-if-private-browsing="true"
-            hide-if-usercontext-disabled="true">
-      <menupopup id="sidebar-synced-tabs-context-menu-container-popup"/>
-    </menu>
-    <menuitem data-l10n-id="sidebar-context-menu-open-in-window"
-              id="sidebar-synced-tabs-context-open-in-window"/>
-    <!--menuitem data-l10n-id="sidebar-context-menu-open-in-private-window"
-              id="sidebar-synced-tabs-context-open-in-private-window"/-->
-    <menuseparator/>
-    <menuitem data-l10n-id="sidebar-context-menu-close-remote-tab"
-              id="sidebar-context-menu-close-remote-tab"
-              data-l10n-args='{"deviceName": ""}'
-              disabled="true"/>
-    <menuseparator/>
-    <menuitem data-l10n-id="sidebar-context-menu-bookmark-tab"
-              id="sidebar-synced-tabs-context-bookmark-tab"/>
-    <menuitem data-l10n-id="sidebar-context-menu-copy-link"
-              id="sidebar-synced-tabs-context-copy-link"/>
-    <menuseparator/>
-    <menuitem data-l10n-id="synced-tabs-context-open-all-in-tabs"
-              id="sidebar-synced-tabs-context-open-all-in-tabs"/>
-    <menuitem data-l10n-id="synced-tabs-context-connect-another-device"
-              id="sidebar-synced-tabs-context-connect-another-device"/>
-    <menuitem data-l10n-id="synced-tabs-context-manage-this-device"
-              id="sidebar-synced-tabs-context-manage-this-device"/>
   </menupopup>
 
   <menupopup id="sidebar-opentabs-menu" accesskey-conflicts-bug="2073894">
@@ -865,6 +828,12 @@
   </panel>
 
   <panel id="containers-panel"
+         type="arrow"
+         class="panel-no-padding"
+         orient="vertical">
+  </panel>
+
+  <panel id="ipcheck-panel"
          type="arrow"
          class="panel-no-padding"
          orient="vertical">

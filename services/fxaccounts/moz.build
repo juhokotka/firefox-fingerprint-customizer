@@ -5,32 +5,11 @@
 with Files("**"):
     BUG_COMPONENT = ("Firefox", "Firefox Accounts")
 
-MOCHITEST_CHROME_MANIFESTS += ["tests/mochitest/chrome.toml"]
-
-BROWSER_CHROME_MANIFESTS += ["tests/browser/browser.toml"]
-
-XPCSHELL_TESTS_MANIFESTS += ["tests/xpcshell/xpcshell.toml"]
+# Privacy Browser: Firefox Accounts has been removed entirely.
+# Only FxAccountsCommon (constants) and a "never signed in" FxAccounts shim
+# are installed here. See docs/MIGRATION_GUIDE.md.
 
 EXTRA_JS_MODULES += [
-    "Credentials.sys.mjs",
     "FxAccounts.sys.mjs",
-    "FxAccountsClient.sys.mjs",
-    "FxAccountsCommands.sys.mjs",
     "FxAccountsCommon.sys.mjs",
-    "FxAccountsConfig.sys.mjs",
-    "FxAccountsDevice.sys.mjs",
-    "FxAccountsKeys.sys.mjs",
-    "FxAccountsOAuth.sys.mjs",
-    "FxAccountsPairing.sys.mjs",
-    "FxAccountsPairingChannel.sys.mjs",
-    "FxAccountsProfile.sys.mjs",
-    "FxAccountsProfileClient.sys.mjs",
-    "FxAccountsPush.sys.mjs",
-    "FxAccountsStorage.sys.mjs",
-    "FxAccountsTelemetry.sys.mjs",
-    "FxAccountsWebChannel.sys.mjs",
-]
-
-XPCOM_MANIFESTS += [
-    "components.conf",
 ]

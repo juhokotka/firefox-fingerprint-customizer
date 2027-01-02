@@ -43,6 +43,7 @@ ChromeUtils.defineESModuleGetters(this, {
   E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
   ExtensionsUI: "resource:///modules/ExtensionsUI.sys.mjs",
   HomePage: "resource:///modules/HomePage.sys.mjs",
+  IPCheckUI: "moz-src:///browser/components/ipcheck/IPCheckUI.sys.mjs",
   LightweightThemeConsumer:
     "resource://gre/modules/LightweightThemeConsumer.sys.mjs",
   LoginHelper: "resource://gre/modules/LoginHelper.sys.mjs",
@@ -103,8 +104,6 @@ ChromeUtils.defineESModuleGetters(this, {
   SubDialogManager: "resource://gre/modules/SubDialog.sys.mjs",
   TabCrashHandler: "resource:///modules/ContentCrashHandlers.sys.mjs",
   Tabbrowser: "moz-src:///browser/components/tabbrowser/Tabbrowser.sys.mjs",
-  TabsSetupFlowManager:
-    "resource:///modules/firefox-view-tabs-setup-manager.sys.mjs",
   TaskbarTabsChrome:
     "moz-src:///browser/components/taskbartabs/TaskbarTabsChrome.sys.mjs",
   TelemetryEnvironment: "resource://gre/modules/TelemetryEnvironment.sys.mjs",
@@ -129,12 +128,6 @@ ChromeUtils.defineESModuleGetters(this, {
   WebNavigationFrames: "resource://gre/modules/WebNavigationFrames.sys.mjs",
   webrtcUI: "resource:///modules/webrtcUI.sys.mjs",
   ZoomUI: "resource:///modules/ZoomUI.sys.mjs",
-});
-
-ChromeUtils.defineLazyGetter(this, "fxAccounts", () => {
-  return ChromeUtils.importESModule(
-    "resource://gre/modules/FxAccounts.sys.mjs"
-  ).getFxAccountsSingleton();
 });
 
 XPCOMUtils.defineLazyScriptGetter(
@@ -833,6 +826,10 @@ var gNavigatorBundle = {
 };
 
 function updateFxaToolbarMenu(enable, isInitialUpdate = false) {
+  // Privacy Browser: accounts and sync are removed; hide all related entries
+  // from a single place.
+  gSync.onFxaDisabled();
+
   // We only show the Firefox Account toolbar menu if the feature is enabled and
   // if sync is enabled.
   const syncEnabled = Services.prefs.getBoolPref(
@@ -1861,6 +1858,29 @@ var ContainerStatusUI = {
     return badge;
   },
 
+  // Build a triggering principal that can load the tab's current URL in
+  // another identity. System principals stay system so privileged about:
+  // pages (about:sessionrestore, about:preferences, ...) remain loadable;
+  // content principals get the target userContextId; everything else falls
+  // back to a null principal scoped to that identity.
+  _getReopenTriggeringPrincipal(tab, userContextId) {
+    let principal = null;
+    try {
+      principal = tab.linkedBrowser?.contentPrincipal || null;
+    } catch (e) {}
+    if (principal?.isSystemPrincipal) {
+      return Services.scriptSecurityManager.getSystemPrincipal();
+    }
+    if (principal?.isContentPrincipal) {
+      return Services.scriptSecurityManager.principalWithOA(principal, {
+        userContextId,
+      });
+    }
+    return Services.scriptSecurityManager.createNullPrincipal({
+      userContextId,
+    });
+  },
+
   // Close the mismatched tab and reopen its URL in the active persona.
   reopenSelectedTabInActivePersona() {
     try {
@@ -1879,13 +1899,12 @@ var ContainerStatusUI = {
         url = BROWSER_NEW_TAB_URL;
       }
       let triggeringPrincipal =
-        Services.scriptSecurityManager.createNullPrincipal({
-          userContextId: state.activeUcId,
-        });
+        this._getReopenTriggeringPrincipal(tab, state.activeUcId);
       let newTab = gBrowser.addTab(url, {
         userContextId: state.activeUcId,
         triggeringPrincipal,
-        index: tab._tPos + 1,
+        tabIndex: tab.index + 1,
+        pinned: tab.pinned,
       });
       gBrowser.selectedTab = newTab;
       ContainerProfileSync.syncToTab(newTab);
@@ -1953,10 +1972,11 @@ var ContainerStatusUI = {
         url = BROWSER_NEW_TAB_URL;
       }
       let triggeringPrincipal =
-        Services.scriptSecurityManager.createNullPrincipal({});
+        this._getReopenTriggeringPrincipal(tab, 0);
       let newTab = gBrowser.addTab(url, {
         triggeringPrincipal,
-        index: tab._tPos + 1,
+        tabIndex: tab.index + 1,
+        pinned: tab.pinned,
       });
       gBrowser.selectedTab = newTab;
       gBrowser.removeTab(tab);
@@ -5782,9 +5802,6 @@ var FirefoxViewHandler = {
       gBrowser.hideTab(this.tab);
       this.button?.setAttribute("aria-controls", this.tab.linkedPanel);
     }
-    // we put this here to avoid a race condition that would occur
-    // if this was called in response to "TabSelect"
-    this._closeDeviceConnectedTab();
     gBrowser.selectedTab = this.tab;
   },
   openToolbarMouseEvent(event, section) {
@@ -5816,33 +5833,6 @@ var FirefoxViewHandler = {
         this._onTabForegrounded();
         break;
     }
-  },
-  _closeDeviceConnectedTab() {
-    if (!TabsSetupFlowManager.didFxaTabOpen) {
-      return;
-    }
-    // close the tab left behind after a user pairs a device and
-    // is redirected back to the Firefox View tab
-    const fxaRoot = Services.prefs.getCharPref(
-      "identity.fxaccounts.remote.root"
-    );
-    const fxDeviceConnectedTab = gBrowser.tabs.find(tab =>
-      tab.linkedBrowser.currentURI.displaySpec.startsWith(
-        `${fxaRoot}pair/auth/complete`
-      )
-    );
-
-    if (!fxDeviceConnectedTab) {
-      return;
-    }
-
-    if (gBrowser.tabs.length <= 2) {
-      // if its the only tab besides the Firefox View tab,
-      // open a new tab first so the browser doesn't close
-      gBrowser.addTrustedTab("about:newtab");
-    }
-    gBrowser.removeTab(fxDeviceConnectedTab);
-    TabsSetupFlowManager.didFxaTabOpen = false;
   },
   _onTabForegrounded() {
     if (this.tab?.selected) {

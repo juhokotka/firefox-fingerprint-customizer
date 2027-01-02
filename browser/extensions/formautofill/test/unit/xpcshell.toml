@@ -117,24 +117,11 @@ prefs = [
 
 ["test_rust_autofill_address_parity.js"]
 
-["test_rust_autofill_address_sync_engine.js"]
-head = "head.js ../../../../../services/sync/tests/unit/head_appinfo.js ../../../../../services/common/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_http_server.js"
-# Registering the addresses engine at all is conditional, and the pref is read
-# when Service builds its engine table -- too early for the test body to set it.
-prefs = ["services.sync.engine.addresses.available=true"]
-
 ["test_rust_autofill_credit_card_adapter.js"]
 
 ["test_rust_autofill_credit_card_bridged_engine.js"]
 
 ["test_rust_autofill_credit_card_migration.js"]
-
-["test_rust_autofill_credit_card_sync_engine.js"]
-head = "head.js ../../../../../services/sync/tests/unit/head_appinfo.js ../../../../../services/common/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_http_server.js"
-# Registering the credit cards engine at all is conditional, and the pref is
-# read when Service builds its engine table -- too early for the test body to
-# set it.
-prefs = ["services.sync.engine.creditcards.available=true"]
 
 ["test_savedFieldNames.js"]
 
@@ -143,15 +130,6 @@ prefs = ["services.sync.engine.creditcards.available=true"]
 ["test_storage_syncfields.js"]
 
 ["test_storage_tombstones.js"]
-
-["test_sync.js"]
-head = "head.js ../../../../../services/sync/tests/unit/head_appinfo.js ../../../../../services/common/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_http_server.js"
-
-["test_sync_deprecate_address_x_name_fields.js"]
-head = "head.js ../../../../../services/sync/tests/unit/head_appinfo.js ../../../../../services/common/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_http_server.js"
-
-["test_sync_deprecate_credit_card_v4.js"]
-head = "head.js ../../../../../services/sync/tests/unit/head_appinfo.js ../../../../../services/common/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_helpers.js ../../../../../services/sync/tests/unit/head_http_server.js"
 
 ["test_toOneLineAddress.js"]
 

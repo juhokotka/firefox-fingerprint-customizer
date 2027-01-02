@@ -2533,9 +2533,14 @@ pref("browser.uiCustomization.debug", false);
 // CustomizableUI state of the browser's user interface
 pref("browser.uiCustomization.state", "");
 
-// If set to false, FxAccounts and Sync will be unavailable.
-// A restart is mandatory after flipping that preference.
-pref("identity.fxaccounts.enabled", true);
+// Privacy Browser: Mozilla accounts and Firefox Sync are removed from the
+// source; keep them off here so a leftover UI entry cannot resurface (there
+// is no account or sync implementation left in the code).
+pref("identity.fxaccounts.enabled", false);
+
+// Account pairing and remote tab management stay disabled as well.
+pref("identity.fxaccounts.pairing.enabled", false);
+pref("identity.fxaccounts.commands.remoteTabManagement.enabled", false);
 
 // The remote FxA root content URL. Must use HTTPS.
 pref("identity.fxaccounts.remote.root", "https://accounts.firefox.com/");
@@ -3196,16 +3201,14 @@ pref("browser.toolbars.tab-groups.enabled", false);
 pref("security.certerrors.felt-privacy-v1", true);
 
 // Prefs to control the Firefox Account toolbar menu.
-// This pref will surface existing Firefox Account information
-// as a button next to the hamburger menu. It allows
-// quick access to sign-in and manage your Firefox Account.
-pref("identity.fxaccounts.toolbar.enabled", true);
+// Privacy Browser: account features are removed; the toolbar entry stays off.
+pref("identity.fxaccounts.toolbar.enabled", false);
 pref("identity.fxaccounts.toolbar.accessed", false);
-pref("identity.fxaccounts.toolbar.defaultVisible", true);
+pref("identity.fxaccounts.toolbar.defaultVisible", false);
 
 // Prefs to control Firefox Account panels that shows call to actions
 // for other supported Mozilla products
-pref("identity.fxaccounts.toolbar.pxiToolbarEnabled", true);
+pref("identity.fxaccounts.toolbar.pxiToolbarEnabled", false);
 pref("identity.fxaccounts.toolbar.pxiToolbarEnabled.monitorEnabled", true);
 pref("identity.fxaccounts.toolbar.pxiToolbarEnabled.relayEnabled", true);
 pref("identity.fxaccounts.toolbar.pxiToolbarEnabled.vpnEnabled", true);
@@ -3970,3 +3973,13 @@ pref("browser.smartwindow.autoTabGrouping.enabled", false);
 pref("browser.smartwindow.autoTabGrouping.preloadModels", false);
 pref("browser.tabs.groups.smart.enabled", false);
 pref("browser.aboutwelcome.enabled", false);
+
+// Local-first IP check in the address bar.
+pref("privacy.browser.ipCheck.enabled", true);
+pref("privacy.browser.ipCheck.activeIntervalSec", 10);
+pref("privacy.browser.ipCheck.idleTimeoutSec", 30);
+pref("privacy.browser.ipCheck.endpointUrls", "");
+pref("privacy.browser.ipCheck.ipv4EndpointUrls", "");
+pref("privacy.browser.ipCheck.ipv6EndpointUrls", "");
+pref("privacy.browser.ipCheck.enrichmentEnabled", true);
+pref("privacy.browser.ipCheck.enrichmentUrl", "");

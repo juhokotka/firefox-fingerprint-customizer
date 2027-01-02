@@ -47,13 +47,6 @@
       >
       </moz-page-nav-button>
       <moz-page-nav-button
-        class="sync-ui-item"
-        view="syncedtabs"
-        data-l10n-id="firefoxview-synced-tabs-nav"
-        iconSrc="chrome://browser/skin/synced-tabs.svg"
-      >
-      </moz-page-nav-button>
-      <moz-page-nav-button
         view="history"
         data-l10n-id="firefoxview-history-nav"
         iconSrc="chrome://browser/skin/history.svg"
@@ -78,12 +71,6 @@
             <div>
               <view-recentlyclosed slot="recentlyclosed"></view-recentlyclosed>
             </div>
-            <div>
-              <view-syncedtabs
-                class="sync-ui-item"
-                slot="syncedtabs"
-              ></view-syncedtabs>
-            </div>
           </view-recentbrowsing>
           <view-history name="history" type="page"></view-history>
           <view-opentabs name="opentabs" type="page"></view-opentabs>
@@ -91,11 +78,6 @@
             name="recentlyclosed"
             type="page"
           ></view-recentlyclosed>
-          <view-syncedtabs
-            class="sync-ui-item"
-            name="syncedtabs"
-            type="page"
-          ></view-syncedtabs>
           <view-chats name="chats" type="page" hidden></view-chats>
         </named-deck>
       </div>

@@ -97,21 +97,6 @@ add_task(async function test_search_initiated_telemetry() {
     Assert.equal(1, searchEvents.length, "Expected one search event.");
     Assert.deepEqual({ page: "recentlyclosed" }, searchEvents[0].extra);
 
-    await navigateToViewAndWait(document, "syncedtabs");
-    Services.fog.testResetFOG();
-    is(document.location.hash, "#syncedtabs", "Searching within synced tabs.");
-    const syncedTabs = document.querySelector("named-deck > view-syncedtabs");
-    info("Input a search query");
-    EventUtils.synthesizeMouseAtCenter(syncedTabs.searchTextbox, {}, content);
-    EventUtils.sendString("example.com", content);
-    await TestUtils.waitForCondition(
-      () => Glean.firefoxviewNext.searchInitiatedSearch.testGetValue(),
-      "Awaiting search to be reported."
-    );
-    searchEvents = Glean.firefoxviewNext.searchInitiatedSearch.testGetValue();
-    Assert.equal(1, searchEvents.length, "Expected one search event.");
-    Assert.deepEqual({ page: "syncedtabs" }, searchEvents[0].extra);
-
     await navigateToViewAndWait(document, "history");
     Services.fog.testResetFOG();
     is(document.location.hash, "#history", "Searching within history.");

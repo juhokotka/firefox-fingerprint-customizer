@@ -2,29 +2,83 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-export { lazy as Weave };
+/**
+ * Privacy Browser: Firefox Sync has been removed entirely.
+ *
+ * This file is a deliberately minimal compatibility layer. A small amount of
+ * sync-unrelated code still references
+ * `resource://services-sync/main.sys.mjs` at compile time (for example
+ * Places checking whether sync is configured); this provides a Weave object
+ * that is permanently "not configured".
+ *
+ * Do not add the real sync implementation back.
+ */
 
-const lazy = {
-  get perDeviceEngineChoices() {
-    return Services.prefs.getBoolPref(
-      "services.sync.perDeviceEngineChoices",
-      false
-    );
+import { CLIENT_NOT_CONFIGURED } from "resource://services-sync/constants.sys.mjs";
+
+const Status = {
+  checkSetup() {
+    return CLIENT_NOT_CONFIGURED;
   },
+  get login() {
+    return CLIENT_NOT_CONFIGURED;
+  },
+  get sync() {
+    return CLIENT_NOT_CONFIGURED;
+  },
+  get service() {
+    return CLIENT_NOT_CONFIGURED;
+  },
+  get ready() {
+    return false;
+  },
+  reset() {},
 };
 
-// We want these to be lazily loaded, which helps performance and also tests
-// to not have these loaded before they are ready.
-ChromeUtils.defineESModuleGetters(lazy, {
-  Service: "resource://services-sync/service.sys.mjs",
-  Status: "resource://services-sync/status.sys.mjs",
-  Svc: "resource://services-sync/util.sys.mjs",
-  Utils: "resource://services-sync/util.sys.mjs",
-});
+const Scheduler = {
+  autoConnect() {},
+  start() {},
+  stop() {},
+};
 
-ChromeUtils.defineLazyGetter(lazy, "Crypto", () => {
-  let { WeaveCrypto } = ChromeUtils.importESModule(
-    "moz-src:///services/crypto/modules/WeaveCrypto.sys.mjs"
-  );
-  return new WeaveCrypto();
-});
+const Service = {
+  get ready() {
+    return false;
+  },
+  get enabled() {
+    return false;
+  },
+  get isLoggedIn() {
+    return false;
+  },
+  get syncID() {
+    return "";
+  },
+  get scheduler() {
+    return Scheduler;
+  },
+  get clientsEngine() {
+    return {};
+  },
+  async sync() {},
+  async startOver() {},
+  async login() {},
+  async logout() {},
+  async configure() {},
+  queueSync() {},
+  updateLocalEnginesState() {},
+};
+
+export var Weave = {
+  Service,
+  Status,
+  Svc: {
+    Obs: Services.obs,
+    PrefBranch: Services.prefs,
+  },
+  Utils: {
+    async ensureMPUnlocked() {
+      return true;
+    },
+  },
+};

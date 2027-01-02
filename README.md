@@ -587,6 +587,7 @@ The design rule is simple: delete whole features, not individual lines. A remova
 | Normandy | `toolkit/components/normandy` | Remote configuration and experiment delivery; not used by this product. | `toolkit/components/moz.build`, `browser/moz.configure` (`MOZ_NORMANDY = False`), `toolkit/components/glean/metrics_index.py`.<br>Nimbus and FirstStartup still referenced Normandy internals, so their UUID fallback now uses `Services.uuid` and the first-startup hook no longer calls Normandy: `toolkit/components/utils/ClientEnvironment.sys.mjs`, `toolkit/components/nimbus/lib/ExperimentManager.sys.mjs`, `browser/components/nimbus/AboutStudies.sys.mjs`, `toolkit/modules/FirstStartup.sys.mjs`. |
 | Crash reporter | build configuration only | No crash submission to Mozilla. | `mozconfig`: `ac_add_options --disable-crashreporter`. Note: local minidumps are no longer written, so keep this off only if you do not need native crash debugging. |
 | Background reporting and recommendations | preferences only | Disables data submission, experiments, region lookups, MITM priming, Contile, Merino, Firefox Suggest, AI and Smart Window surfaces. | The `Privacy Browser: downstream defaults` block at the end of `browser/app/profile/firefox.js`. |
+| Mozilla account / Firefox Sync / sign-in | `services/sync` and `services/fxaccounts` implementations<br>sync UI: `browser/components/syncedtabs`, `sidebar-syncedtabs.*`, Firefox View synced tabs, the Account & Sync settings pane, `UrlbarProviderRemoteTabs`, `AccountsGlue`, `FormAutofillSync`, the Kinto `storage.sync` bridge | No account, no sign-in surface and no cross-device sync; every profile stays on this device. | Nine shims: `services/sync/{Weave.sys.mjs,components.conf,SyncComponents.manifest,modules/{constants,main,SyncedTabs,UIState}.sys.mjs}`, `services/fxaccounts/{FxAccounts,FxAccountsCommon}.sys.mjs`, plus a no-op `browser/base/content/browser-sync.js` (`gSync`).<br>`browser.storage.sync` still works but only writes the local Rust store.<br>`identity.fxaccounts.*` defaults are `false` (details in `docs/MIGRATION_GUIDE.md` 3.2.6). |
 
 New Tab removal changes the default startup page:
 
@@ -597,7 +598,7 @@ browser.newtabpage.enabled = false
 
 ### Pending: ASRouter / about:welcome and AI / Smart Window
 
-These two feature families are intentionally left for a separate pass. They are coupled to more than twenty upstream files (`browser.js`, `browser-sync.js`, `panelUI.js`, `PageActions`, Firefox View, Sanitizer, built-in themes, and the `genai` link-preview code), so removing them together with New Tab would have turned this change into a large, hard-to-audit patch.
+These two feature families are intentionally left for a separate pass. They are coupled to more than twenty upstream files (`browser.js`, `panelUI.js`, `PageActions`, Firefox View, Sanitizer, built-in themes, and the `genai` link-preview code), so removing them together with New Tab would have turned this change into a large, hard-to-audit patch.
 
 Until that pass lands, they are disabled by the downstream defaults above:
 

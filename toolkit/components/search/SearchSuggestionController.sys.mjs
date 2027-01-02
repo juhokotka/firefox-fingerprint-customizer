@@ -639,7 +639,15 @@ export class SearchSuggestionController {
 
     for (let resultData of suggestResults) {
       if (typeof resultData === "string") {
-        // Failure message
+        // A remote timeout is an expected outcome (slow or unreachable
+        // suggestion provider); local results are still valid. Keep it out
+        // of the error console. Other failure strings remain errors.
+        if (resultData === "HTTP request timeout") {
+          lazy.logConsole.debug(
+            "SearchSuggestionController remote request timed out"
+          );
+          continue;
+        }
         console.error(
           "SearchSuggestionController found an unexpected string value:",
           resultData

@@ -1314,13 +1314,7 @@ GeckoFontMetrics Gecko_GetFontMetrics(const nsPresContext* aPresContext,
   // Propagate container identity for per-container font metric spoofing
   // (CSS ch/ex units). The font group's mUserContextId is 0 by default;
   // without this, CSS units use real OS metrics even in spoofed containers.
-  dom::Document* doc = presContext->Document();
-  if (doc) {
-    dom::BrowsingContext* bc = doc->GetBrowsingContext();
-    if (bc) {
-      fontGroup->SetUserContextId(bc->OriginAttributesRef().mUserContextId);
-    }
-  }
+  fontGroup->SetUserContextId(presContext->GetUserContextId());
 
   auto metrics = fontGroup->GetMetricsForCSSUnits(fm->Orientation(), flags);
 

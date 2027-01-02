@@ -3139,6 +3139,16 @@ bool nsPresContext::IsFontInTargetRoster(const nsACString& aFamilyName) const {
   if (!mozilla::StaticPrefs::privacy_fingerprint_profileMode()) {
     return true;
   }
+  // Browser UI pages (about:preferences, about:addons, about:newtab, ...)
+  // must keep the host font roster rather than inheriting the container's
+  // spoofed OS. Privileged pages use the system principal; New Tab/Home use
+  // an about: content principal.
+  if (mDocument) {
+    nsIPrincipal* principal = mDocument->NodePrincipal();
+    if (principal->IsSystemPrincipal() || principal->SchemeIs("about")) {
+      return true;
+    }
+  }
   dom::BrowsingContext* bc = mDocument ? mDocument->GetBrowsingContext() : nullptr;
   if (!bc) {
     return true;
@@ -3168,7 +3178,17 @@ bool nsPresContext::IsFontInTargetRoster(const nsACString& aFamilyName) const {
 }
 
 uint32_t nsPresContext::GetUserContextId() const {
-  dom::BrowsingContext* bc = mDocument ? mDocument->GetBrowsingContext() : nullptr;
+  // Browser UI documents (system-principal pages and about: pages such as
+  // about:newtab/home) must not receive the container's font/generic family
+  // spoofing, even when hosted in a container tab.
+  if (!mDocument) {
+    return 0;
+  }
+  nsIPrincipal* principal = mDocument->NodePrincipal();
+  if (principal->IsSystemPrincipal() || principal->SchemeIs("about")) {
+    return 0;
+  }
+  dom::BrowsingContext* bc = mDocument->GetBrowsingContext();
   if (!bc) {
     return 0;
   }
